@@ -485,6 +485,12 @@
   html[data-theme="dark"] .columns.view-termin .col-notes, html[data-theme="dark"] .columns.view-calendar .col-notes, html[data-theme="dark"] .columns.view-dashboard .col-notes { background-color: var(--paper); }
   html[data-theme="dark"] .columns.view-termin .col-notes::before, html[data-theme="dark"] .columns.view-calendar .col-notes::before, html[data-theme="dark"] .columns.view-dashboard .col-notes::before { display: none; }
   .calendar-week-list .calendar-day, .calendar-day-single .calendar-day { max-height: none !important; overflow-y: visible !important; }
+  .dashboard-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .dashboard-app { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); color: var(--ink); text-decoration: none; font-size: 13.5px; font-weight: 600; text-align: center; transition: transform .12s ease, box-shadow .12s ease; }
+  .dashboard-app:hover { transform: translateY(-2px); }
+  .dashboard-app:active { transform: translateY(0); }
+  .dashboard-app-icon { font-size: 28px; line-height: 1; }
+  .calendar-quick-edit-hint { font-size: 11.5px; color: var(--ink-soft); margin-top: 4px; }
   .dashboard-stickies { column-width: 250px; column-gap: 12px; margin-bottom: 18px; }
   .dashboard-stickies-wide { column-width: auto; column-count: 1; display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
   .dashboard-sticky { width: 100%; max-width: 100%; border-radius: 14px; padding: 12px 14px 14px; box-shadow: var(--shadow); position: relative; cursor: pointer; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: hidden; break-inside: avoid; -webkit-column-break-inside: avoid; margin: 0 0 12px; background: var(--paper); border: 1px solid var(--line); border-left-width: 4px; }
@@ -708,6 +714,7 @@
     <div class="field">
       <label for="calendarQuickEditPopis">Popis</label>
       <textarea id="calendarQuickEditPopis" rows="6" placeholder="Popis…"></textarea>
+      <div class="calendar-quick-edit-hint">☐ / ☑ = zatržítko – klepnutím na něj ho přepneš</div>
     </div>
     <div class="modal-sub calendar-quick-edit-status" id="calendarQuickEditStatus"></div>
     <div class="row-btns calendar-quick-edit-btns">
@@ -1118,7 +1125,7 @@
   }
 
   function htmlToShareText(html, opts = {}) {
-    const { markdown = false } = opts;
+    const { markdown = false, checkboxes = false } = opts;
     if (!html) return "";
     const container = document.createElement("div");
     container.innerHTML = html;
@@ -1140,7 +1147,39 @@
           else if (tag === "EM" || tag === "I") inner = `_${inner}_`;
           else if (tag === "S" || tag === "STRIKE" || tag === "DEL") inner = `~${inner}~`;
         }
-        if (tag === "LI") inner = `• ${inner}`;
+        if (tag === "LI") {
+          if (checkboxes) {
+            // Quill 2: <li data-list="checked|unchecked|bullet|ordered">,
+            // starší Quill 1: <ul data-checked="true|false"><li>.
+            let kind = child.getAttribute("data-list") || "";
+            const parent = child.parentElement;
+            if (!kind && parent && parent.hasAttribute("data-checked")) kind = parent.getAttribute("data-checked") === "true" ? "checked" : "unchecked";
+            if (!kind && parent && parent.tagName === "OL") kind = "ordered";
+            const m = (child.className || "").match(/ql-indent-(\d+)/);
+            const indent = m ? "  ".repeat(Number(m[1])) : "";
+            let mark = "•";
+            if (kind === "checked") mark = "☑";
+            else if (kind === "unchecked") mark = "☐";
+            else if (kind === "ordered") {
+              const lvl = el => { const x = (el.className || "").match(/ql-indent-(\d+)/); return x ? Number(x[1]) : 0; };
+              const myLvl = lvl(child);
+              let i = 1, sib = child.previousElementSibling;
+              while (sib) {
+                const l = lvl(sib);
+                if (l < myLvl) break;
+                if (l === myLvl) {
+                  if ((sib.getAttribute("data-list") || "ordered") !== "ordered") break;
+                  i++;
+                }
+                sib = sib.previousElementSibling;
+              }
+              mark = `${i}.`;
+            }
+            inner = `${indent}${mark} ${inner}`;
+          } else {
+            inner = `• ${inner}`;
+          }
+        }
         out += inner;
         if (BLOCK_TAGS.has(tag)) out += "\n";
       });
@@ -2919,7 +2958,7 @@
     calendarQuickEditNazev.value = n.nazev || "";
     calendarQuickEditTagCtl.reset();
     renderCalendarQuickEditTags();
-    calendarQuickEditPopis.value = htmlToShareText(n.popis || "", { markdown: false });
+    calendarQuickEditPopis.value = htmlToShareText(n.popis || "", { markdown: false, checkboxes: true });
     calendarQuickEditStatus.textContent = "";
     calendarQuickEditModal.classList.add("visible");
   }
@@ -2959,9 +2998,45 @@
     }
   }
 
+  // Převod textu z dialogu zpět do HTML editoru. Řádky začínající ☐ / ☑ / •
+  // se uloží jako checklist / odrážky (formát Quill 2), takže se v hlavním
+  // editoru dál zobrazují jako zatržítka se správným stavem.
+  const QUICK_LIST_LINE_RE = /^( *)([☐☑•])\s?(.*)$/;
   function plainTextToHtmlParagraphs(text) {
-    return (text || "").split("\n").map(line => `<p>${escapeHtml(line)}</p>`).join("");
+    let html = "";
+    let inList = false;
+    (text || "").split("\n").forEach(line => {
+      const m = line.match(QUICK_LIST_LINE_RE);
+      if (m) {
+        const kind = m[2] === "☑" ? "checked" : m[2] === "☐" ? "unchecked" : "bullet";
+        const level = Math.min(8, Math.floor(m[1].length / 2));
+        if (!inList) { html += "<ol>"; inList = true; }
+        html += `<li data-list="${kind}"${level ? ` class="ql-indent-${level}"` : ""}>${escapeHtml(m[3]) || "<br>"}</li>`;
+      } else {
+        if (inList) { html += "</ol>"; inList = false; }
+        html += `<p>${escapeHtml(line)}</p>`;
+      }
+    });
+    if (inList) html += "</ol>";
+    return html;
   }
+
+  // Klepnutí na ☐ / ☑ v poli Popis zatržítko přepne.
+  calendarQuickEditPopis.addEventListener("click", () => {
+    const ta = calendarQuickEditPopis;
+    if (ta.selectionStart !== ta.selectionEnd) return;
+    const pos = ta.selectionStart;
+    const val = ta.value;
+    const lineStart = val.lastIndexOf("\n", pos - 1) + 1;
+    let i = lineStart;
+    while (val[i] === " ") i++;
+    const ch = val[i];
+    if (ch !== "☐" && ch !== "☑") return;
+    if (pos < i || pos > i + 2) return;
+    ta.value = val.slice(0, i) + (ch === "☐" ? "☑" : "☐") + val.slice(i + 1);
+    ta.setSelectionRange(pos, pos);
+    ta.dispatchEvent(new Event("input"));
+  });
 
   calendarQuickEditFolder.addEventListener("change", async () => {
     if (!calendarQuickEditNoteId) return;
@@ -3167,6 +3242,20 @@
     return hlaskyNotes[idx];
   }
 
+  const DASHBOARD_APPS = [
+    { icon: "💧", name: "Voda", url: "https://laira627.github.io/vtipnici/water.html" },
+    { icon: "⏳", name: "Půst", url: "https://laira627.github.io/vtipnici/fasting.html" },
+    { icon: "🥾", name: "Stezka", url: "https://laira627.github.io/Stezka" },
+    { icon: "🎁", name: "Tosipeju", url: "https://tosipeju.web.app" },
+  ];
+
+  function dashboardAppsHtml() {
+    return `<div class="dashboard-apps">` + DASHBOARD_APPS.map(a =>
+      `<a class="dashboard-app" href="${a.url}" target="_blank" rel="noopener">
+        <span class="dashboard-app-icon">${a.icon}</span><span>${escapeHtml(a.name)}</span>
+      </a>`).join("") + `</div>`;
+  }
+
   function memorySectionHtml() {
     const memory = pickDailyMemory();
     if (!memory) return "";
@@ -3203,8 +3292,9 @@
     notesColTitle.textContent = "🏠 Dashboard";
     const favs = visibleNotes().filter(n => n.oblibene);
     const memoryHtml = memorySectionHtml();
+    const appsHtml = dashboardAppsHtml();
     if (favs.length === 0 && !memoryHtml) {
-      notesList.innerHTML = `<div class="empty-state">Zatím žádné oblíbené poznámky.</div>`;
+      notesList.innerHTML = appsHtml + `<div class="empty-state">Zatím žádné oblíbené poznámky.</div>`;
       return;
     }
 
@@ -3219,7 +3309,7 @@
     const hlaskaFavs = favs.filter(n => isHlaskaFolder(n.druh)).sort(byCreatedDesc);
     const otherFavs = favs.filter(n => !isHlaskaFolder(n.druh)).sort(byCreatedDesc);
 
-    let html = memoryHtml;
+    let html = appsHtml + memoryHtml;
     if (favs.length === 0) {
       html += `<div class="empty-state">Zatím žádné oblíbené poznámky.</div>`;
     }
