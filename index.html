@@ -51,6 +51,7 @@
     --zivot-prijem: #00b894;
     --zivot-vydaj: #f47230;
     --zivot-prop: #6a4ce2;
+    --zivot-zustatek: #257de0;
   }
   html[data-theme="dark"] {
     --bg: #0f0c09;
@@ -79,6 +80,7 @@
     --zivot-prijem: #00a888;
     --zivot-vydaj: #e76624;
     --zivot-prop: #9887ef;
+    --zivot-zustatek: #338ced;
   }
   * { box-sizing: border-box; }
   html { color-scheme: light; }
@@ -923,9 +925,12 @@
   // viz shared-config.js.
   import { firebaseConfig, FASTING_GOAL_MIN, WATER_GOAL_ML } from "./shared-config.js";
   // To je život (v40) - formulář a ukládání příjmů/výdajů, sdílené se zivot.html.
-  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL } from "./zivot-shared.js";
+  // ?v=43: číslo za otazníkem nutí prohlížeč stáhnout novou verzi modulu
+  // místo staré kopie z mezipaměti (v42 se kvůli tomu kreditka hned neukázala).
+  // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
+  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL } from "./zivot-shared.js?v=43";
 
-  const APP_VERSION = "42";
+  const APP_VERSION = "43";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -5565,7 +5570,7 @@
     const optMonths = zivotMonthsBetween(optMin, optMax).reverse();
     const opt = (sel) => optMonths.map(k => `<option value="${k}" ${k === sel ? "selected" : ""}>${zivotMonthLabel(k)}</option>`).join("");
 
-    const months = zivotMonthsBetween(from, to).map(key => ({ key, prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, kreditPrijato: 0, zbyva: 0 }));
+    const months = zivotMonthsBetween(from, to).map(key => ({ key, prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, kreditPrijato: 0, zbyva: 0, zustatek: 0 }));
     const byKey = new Map(months.map(m => [m.key, m]));
     const inRange = [];
     zivotRecords.forEach(r => {
@@ -5581,6 +5586,17 @@
       if (r.proplatit && (r.datum || "").slice(0, 7) < from) carry += (r.typ === "vydaj" ? 1 : -1) * (Number(r.castka) || 0);
     });
     months.forEach(m => { carry += m.propVydano - m.propVraceno; m.zbyva = Math.round(carry * 100) / 100; });
+    // Zůstatek (v43) = průběžný součet (příjmy − výdaje) od začátku evidence
+    // ke konci měsíce, počítaný stejně jako běžné součty (bez proplácení,
+    // bez příjmů na kreditku). Počáteční stav účtu appka nezná.
+    let bal = 0;
+    zivotRecords.forEach(r => {
+      if ((r.datum || "").slice(0, 7) >= from) return;
+      const k = zivotKind(r);
+      if (k === "prijmy") bal += Number(r.castka) || 0;
+      else if (k === "vydaje") bal -= Number(r.castka) || 0;
+    });
+    months.forEach(m => { bal += m.prijmy - m.vydaje; m.zustatek = Math.round(bal * 100) / 100; });
     const totalZbyva = zivotRecords.reduce((a, r) => a + (r.proplatit ? (r.typ === "vydaj" ? 1 : -1) * (Number(r.castka) || 0) : 0), 0);
     const s = zivotSums(inRange);
 
@@ -5610,7 +5626,7 @@
     const legend = (items) => `<div class="stat-chart-legend">${items.map(it => `<span class="stat-chart-legend-item"><span class="zivot-swatch ${it.round ? "zivot-swatch-round" : ""}" style="background:${it.color}"></span>${it.label}</span>`).join("")}</div>`;
 
     const tableRows = months.slice().reverse().map(m => `<tr>
-      <td>${zivotMonthLabel(m.key)}</td><td>${formatKc(m.prijmy)}</td><td>${formatKc(m.vydaje)}</td><td>${formatKc(m.prijmy - m.vydaje, { sign: true })}</td>
+      <td>${zivotMonthLabel(m.key)}</td><td>${formatKc(m.prijmy)}</td><td>${formatKc(m.vydaje)}</td><td>${formatKc(m.prijmy - m.vydaje, { sign: true })}</td><td>${formatKc(m.zustatek)}</td>
       <td>${formatKc(m.propVydano)}</td><td>${formatKc(m.propVraceno)}</td><td>${formatKc(m.zbyva)}</td></tr>`).join("");
 
     zivotPanel.innerHTML = `<div class="zivot-panel-inner">
@@ -5635,12 +5651,12 @@
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Příjmy a výdaje po měsících</h3>
-        <p class="zivot-chart-sub">Bez položek k proplacení a bez příjmů na kreditku.</p>
+        <p class="zivot-chart-sub">Bez položek k proplacení a bez příjmů na kreditku. Čára ukazuje zůstatek – součet příjmů minus výdajů od začátku evidence ke konci měsíce.</p>
         ${zivotBarChartSvg(months, [
           { key: "prijmy", label: "Příjmy", color: "var(--zivot-prijem)" },
           { key: "vydaje", label: "Výdaje", color: "var(--zivot-vydaj)" }
-        ], null)}
-        ${legend([{ label: "Příjmy", color: "var(--zivot-prijem)" }, { label: "Výdaje", color: "var(--zivot-vydaj)" }])}
+        ], { key: "zustatek", label: "Zůstatek", color: "var(--zivot-zustatek)" })}
+        ${legend([{ label: "Příjmy", color: "var(--zivot-prijem)" }, { label: "Výdaje", color: "var(--zivot-vydaj)" }, { label: "Zůstatek", color: "var(--zivot-zustatek)", round: true }])}
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Proplácení</h3>
@@ -5660,7 +5676,7 @@
       <details class="zivot-table-wrap">
         <summary>Tabulka po měsících</summary>
         <div class="zivot-table-scroll"><table class="zivot-table">
-          <thead><tr><th>Měsíc</th><th>Příjmy</th><th>Výdaje</th><th>Rozdíl</th><th>Vydáno k proplacení</th><th>Proplaceno</th><th>Zbývá proplatit</th></tr></thead>
+          <thead><tr><th>Měsíc</th><th>Příjmy</th><th>Výdaje</th><th>Rozdíl</th><th>Zůstatek</th><th>Vydáno k proplacení</th><th>Proplaceno</th><th>Zbývá proplatit</th></tr></thead>
           <tbody>${tableRows}</tbody>
         </table></div>
       </details>
