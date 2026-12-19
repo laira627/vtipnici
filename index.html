@@ -327,9 +327,10 @@
   .nl-format-option input { width: auto; margin: 0; }
   .modal-card.calendar-quick-edit-card { max-width: 420px; text-align: left; }
   .calendar-quick-edit-folder { margin-bottom: 14px; }
-  .calendar-quick-edit-termin-row { display: flex; gap: 6px; align-items: center; }
-  .calendar-quick-edit-termin-row input[type=date] { flex: 1; min-width: 0; }
-  .calendar-quick-edit-termin-row select#calendarQuickEditCas { flex: 0 0 78px; }
+  .calendar-quick-edit-termin-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .calendar-quick-edit-termin-row input[type=date] { flex: 1 1 130px; min-width: 0; }
+  .calendar-quick-edit-termin-row select#calendarQuickEditCas { flex: 0 0 88px; }
+  .calendar-quick-edit-termin-row .btn-mini { flex: 0 0 auto; padding: 8px 10px; }
   .calendar-quick-edit-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--paper); }
   .calendar-quick-edit-tags:focus-within { border-color: var(--accent); }
   .calendar-quick-edit-tags .tag-input-wrap { flex: 1; min-width: 120px; }
@@ -796,6 +797,7 @@
       <div class="calendar-quick-edit-termin-row">
         <input type="date" id="calendarQuickEditTermin">
         <select id="calendarQuickEditCas" title="Čas termínu" aria-label="Čas termínu"></select>
+        <button class="btn-mini" id="calendarQuickEditTerminTodayBtn" type="button" title="Dnes, aktuální čas zaokrouhlený na celou hodinu">dnes</button>
         <button class="btn-mini" id="calendarQuickEditTerminTomorrowBtn" type="button">zítra</button>
         <button class="btn-mini" id="calendarQuickEditTerminClearBtn" type="button" title="Zrušit termín" aria-label="Zrušit termín">✕</button>
       </div>
@@ -938,7 +940,7 @@
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
   import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL } from "./zivot-shared.js?v=46";
 
-  const APP_VERSION = "46";
+  const APP_VERSION = "50";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -996,6 +998,7 @@
   const calendarQuickEditCas = document.getElementById("calendarQuickEditCas");
   const calendarQuickEditRepeat = document.getElementById("calendarQuickEditRepeat");
   const calendarQuickEditTerminTomorrowBtn = document.getElementById("calendarQuickEditTerminTomorrowBtn");
+  const calendarQuickEditTerminTodayBtn = document.getElementById("calendarQuickEditTerminTodayBtn");
   const calendarQuickEditTerminClearBtn = document.getElementById("calendarQuickEditTerminClearBtn");
   const calendarQuickEditNazev = document.getElementById("calendarQuickEditNazev");
   const calendarQuickEditTagChips = document.getElementById("calendarQuickEditTagChips");
@@ -1127,6 +1130,8 @@
   const zivotFilter = { from: "", to: "", typ: "vse" };
   let zivotChartRange = null; // { from: "YYYY-MM", to: "YYYY-MM" }
   const NOTES_SEARCH_PLACEHOLDER = searchInput.placeholder;
+  let zivotPanelLastHtml = "";
+  let zivotListLastHtml = "";
   const ZIVOT_MONTH_SHORT = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"];
 
   let selectedNoteId = null;
@@ -1710,7 +1715,11 @@
         localStorage.setItem("calendarViewMode", "day");
         selectView({ type: "calendar" });
       }
+      // Tlačítko Zpět (v50): úvodní pohled je první krok historie appky.
+      navReady = true;
+      try { history.replaceState(navSnapshot(), ""); } catch (e) {}
     } else {
+      navReady = false;
       currentUid = null;
       loginScreen.style.display = "flex";
       appEl.classList.remove("visible");
@@ -2158,6 +2167,15 @@
   }
 
   function selectView(v) {
+    // Tlačítko Zpět (v50): vnořená volání (closeEditor apod.) během přepnutí
+    // pohledu historii neukládají - nový krok se uloží jednou na konci.
+    const navWasRestoring = navRestoring;
+    navRestoring = true;
+    try { selectViewInner(v); } finally { navRestoring = navWasRestoring; }
+    navSync(true);
+  }
+
+  function selectViewInner(v) {
     view = v;
     searchInput.value = "";
     menuSearchInput.value = "";
@@ -2180,7 +2198,27 @@
   function subscribeNotes(uid) {
     const q = query(collection(db, NOTES_COL), where("uid", "==", uid), orderBy("datum", "desc"));
     unsubNotes = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      // Oprava v48 (19. 12. 2026): při kolísajícím spojení (víc otevřených
+      // karet appky, slabý signál) chodí několikrát za sekundu snapshoty,
+      // ve kterých se změnil jen příznak fromCache, ne data. Appka dřív
+      // pokaždé překreslila celé menu i prostřední/pravý sloupec - v "To je
+      // život" to vracelo stránku nahoru a zavíralo "Tabulku po měsících".
+      // Bez změny dat se teď jen aktualizuje příznak ze serveru a spustí
+      // kroky, které na něj čekají (statistika, koš, zmenšení obrázků).
+      if (notesLoaded && snapshot.docChanges().length === 0) {
+        notesFromServer = !snapshot.metadata.fromCache;
+        autoPurgeOldTrash();
+        maybeFinalizeStats();
+        maybeOpenPendingNote();
+        maybeShrinkStoredImages();
+        if (view.type === "statistika") renderNotes();
+        return;
+      }
       allNotes = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      // Koncept nové poznámky (v49) v databázi ještě není - nechat ho v seznamu.
+      if (draftNote && !allNotes.some(n => n.id === draftNote.id)) {
+        allNotes = [{ id: draftNote.id, ...draftNote.data, _draft: true }, ...allNotes];
+      }
       notesLoaded = true;
       notesFromServer = !snapshot.metadata.fromCache;
       renderFolders();
@@ -2513,7 +2551,7 @@
   });
 
   function computeStatsForDay(dateStr, notes) {
-    const withTermin = notes.filter(n => n.termin);
+    const withTermin = notes.filter(n => n.termin && !n._draft);
     const wasOpenOnDay = (n) => {
       if (!n.smazano) return true;
       if (!n.smazanoKdy || typeof n.smazanoKdy.toDate !== "function") return true;
@@ -3046,7 +3084,7 @@
       // nedoplňuje aktuální hodinou (zrušeno 10. 9. 2026 na žádost Iri) -
       // změna termínu z Kalendáře (tlačítko "zítra" i ruční výběr data)
       // se čas dřívějšího nastavení pole terminCas vůbec nedotýká.
-      await updateDoc(doc(db, NOTES_COL, id), payload);
+      await noteWrite(id, payload);
       allNotes = allNotes.map(x => x.id === id ? { ...x, ...payload } : x);
       renderNotes();
       showToast("Termín změněn");
@@ -3061,7 +3099,7 @@
   async function clearTerminForNote(id) {
     try {
       const payload = { termin: "", terminCas: null, upraveno: serverTimestamp() };
-      await updateDoc(doc(db, NOTES_COL, id), payload);
+      await noteWrite(id, payload);
       allNotes = allNotes.map(x => x.id === id ? { ...x, ...payload } : x);
       renderNotes();
       showToast("Termín zrušen");
@@ -3073,7 +3111,7 @@
   async function changeTerminCasForNote(id, hourValue) {
     try {
       const terminCas = hourValue === "" ? null : parseInt(hourValue, 10);
-      await updateDoc(doc(db, NOTES_COL, id), { terminCas, upraveno: serverTimestamp() });
+      await noteWrite(id, { terminCas, upraveno: serverTimestamp() });
       allNotes = allNotes.map(x => x.id === id ? { ...x, terminCas } : x);
       renderNotes();
     } catch (err) {
@@ -3093,6 +3131,7 @@
     const n = allNotes.find(x => x.id === id);
     if (!n) return;
     flushCalendarQuickEditSave();
+    if (calendarQuickEditNoteId && calendarQuickEditNoteId !== id) discardDraft(calendarQuickEditNoteId);
     calendarQuickEditNoteId = id;
     calendarQuickEditPendingFields = null;
     clearTimeout(calendarQuickEditSaveTimer);
@@ -3107,13 +3146,16 @@
     calendarQuickEditPopis.value = htmlToShareText(n.popis || "", { markdown: false, checkboxes: true });
     calendarQuickEditStatus.textContent = "";
     calendarQuickEditModal.classList.add("visible");
+    navSync(true);
   }
 
-  function closeCalendarQuickEdit() {
+  function closeCalendarQuickEdit({ keepDraft = false } = {}) {
     calendarQuickEditTagCtl.flush();
     flushCalendarQuickEditSave();
+    if (calendarQuickEditNoteId && !keepDraft) discardDraft(calendarQuickEditNoteId);
     calendarQuickEditNoteId = null;
     calendarQuickEditModal.classList.remove("visible");
+    navSync(false);
   }
 
   function scheduleCalendarQuickEditSave(fields) {
@@ -3135,7 +3177,7 @@
     if (!id || !fields) return;
     calendarQuickEditPendingFields = null;
     try {
-      await updateDoc(doc(db, NOTES_COL, id), { ...fields, upraveno: serverTimestamp() });
+      await noteWrite(id, { ...fields, upraveno: serverTimestamp() });
       allNotes = allNotes.map(x => x.id === id ? { ...x, ...fields } : x);
       if (calendarQuickEditNoteId === id) calendarQuickEditStatus.textContent = "Uloženo";
     } catch (err) {
@@ -3189,7 +3231,7 @@
     const id = calendarQuickEditNoteId;
     const newFolder = calendarQuickEditFolder.value;
     try {
-      await updateDoc(doc(db, NOTES_COL, id), { druh: newFolder, upraveno: serverTimestamp() });
+      await noteWrite(id, { druh: newFolder, upraveno: serverTimestamp() });
       allNotes = allNotes.map(x => x.id === id ? { ...x, druh: newFolder } : x);
       if (calendarQuickEditNoteId === id) calendarQuickEditStatus.textContent = "Uloženo";
       renderFolders();
@@ -3203,7 +3245,7 @@
     const id = calendarQuickEditNoteId;
     const newRepeat = calendarQuickEditRepeat.value;
     try {
-      await updateDoc(doc(db, NOTES_COL, id), { opakovani: newRepeat, upraveno: serverTimestamp() });
+      await noteWrite(id, { opakovani: newRepeat, upraveno: serverTimestamp() });
       allNotes = allNotes.map(x => x.id === id ? { ...x, opakovani: newRepeat } : x);
       if (calendarQuickEditNoteId === id) calendarQuickEditStatus.textContent = "Uloženo";
     } catch (err) {
@@ -3226,6 +3268,27 @@
     if (!calendarQuickEditNoteId) return;
     changeTerminCasForNote(calendarQuickEditNoteId, calendarQuickEditCas.value);
     calendarQuickEditStatus.textContent = "Uloženo";
+  });
+  // v49: "dnes" = dnešní datum + aktuální čas zaokrouhlený na celou hodinu
+  // (14:29 -> 14:00, 14:30 -> 15:00; po 23:30 zůstane 23:00). Na rozdíl od
+  // "zítra" mění i čas (na žádost Iri).
+  calendarQuickEditTerminTodayBtn.addEventListener("click", async () => {
+    if (!calendarQuickEditNoteId) return;
+    const id = calendarQuickEditNoteId;
+    const now = new Date();
+    const hour = Math.min(23, now.getHours() + (now.getMinutes() >= 30 ? 1 : 0));
+    const today = localTodayStr();
+    calendarQuickEditTermin.value = today;
+    calendarQuickEditCas.value = String(hour);
+    try {
+      const fields = { termin: today, terminCas: hour, upraveno: serverTimestamp() };
+      await noteWrite(id, fields);
+      allNotes = allNotes.map(x => x.id === id ? { ...x, ...fields } : x);
+      renderNotes();
+      if (calendarQuickEditNoteId === id) calendarQuickEditStatus.textContent = "Uloženo";
+    } catch (err) {
+      showToast("Chyba při změně termínu: " + err.message);
+    }
   });
   calendarQuickEditTerminTomorrowBtn.addEventListener("click", () => {
     if (!calendarQuickEditNoteId) return;
@@ -3259,13 +3322,14 @@
     const id = calendarQuickEditNoteId;
     calendarQuickEditPendingFields = null;
     clearTimeout(calendarQuickEditSaveTimer);
-    closeCalendarQuickEdit();
-    deleteNoteRow(id);
+    const wasDraft = isDraft(id);
+    closeCalendarQuickEdit(); // koncept (v49) se tím zahodí
+    if (!wasDraft) deleteNoteRow(id);
   });
   calendarQuickEditOpenBtn.addEventListener("click", () => {
     if (!calendarQuickEditNoteId) return;
     const id = calendarQuickEditNoteId;
-    closeCalendarQuickEdit();
+    closeCalendarQuickEdit({ keepDraft: true }); // koncept pokračuje v editoru
     goToNoteInFolder(id);
   });
 
@@ -3273,6 +3337,131 @@
   // opakovalo na 3 místech (tlačítko "Nová poznámka", rychlé "+" v menu a
   // klik na den v Kalendáři) - vč. jednoho případu, kdy jim chyběla kontrola
   // na "nejdřív vytvoř složku". Teď je to jedna sdílená funkce.
+
+  // ---------- Tlačítko Zpět (v50, 19. 12. 2026, na žádost Iri) ----------
+  // Appka si ukládá kroky do historie prohlížeče (history.pushState), takže
+  // systémové tlačítko Zpět na telefonu (i šipka zpět v prohlížeči) vrátí
+  // předchozí pohled, místo aby appku zavřelo:
+  //   - "dopředu" (jiný pohled, otevření poznámky, dialog) = navSync(true) - nový krok,
+  //   - "zpátky" tlačítkem v appce (Zavřít, ←) = navSync(false) - jen přepíše
+  //     aktuální krok; stejné kroky pod sebou se pak při Zpět přeskočí.
+  // Zpět obnoví uložený stav (navRestore): zavře dialogy, přepne pohled,
+  // otevře/zavře poznámku a na mobilu nastaví sloupec.
+  let navReady = false;     // až po úvodním pohledu po přihlášení
+  let navRestoring = false; // během obnovy se nic nového neukládá
+
+  function navModal() {
+    if (calendarQuickEditModal.classList.contains("visible") && calendarQuickEditNoteId) return "cal:" + calendarQuickEditNoteId;
+    if (zivotModal.classList.contains("visible")) return "zivot";
+    if (trashPreviewModal.classList.contains("visible")) return "trash";
+    return null;
+  }
+
+  function navSnapshot() {
+    return {
+      vtNav: 1,
+      view: JSON.parse(JSON.stringify(view)),
+      col: columnsEl.dataset.view || "folders",
+      note: selectedNoteId ? (isDraft(selectedNoteId) ? "draft" : selectedNoteId) : null,
+      modal: navModal()
+    };
+  }
+
+  // Liší se to, co je opravdu vidět? (Na mobilu je vidět jen jeden sloupec.)
+  function navEqual(a, b) {
+    if (!a || !b) return false;
+    if (a.modal !== b.modal) return false;
+    const sameView = JSON.stringify(a.view) === JSON.stringify(b.view);
+    if (window.innerWidth <= 900) {
+      if (a.col !== b.col) return false;
+      if (a.col === "folders") return true;
+      if (a.col === "notes") return sameView;
+      return a.note === b.note;
+    }
+    return sameView && a.note === b.note;
+  }
+
+  function navSync(push) {
+    if (!navReady || navRestoring) return;
+    const s = navSnapshot();
+    try {
+      if (push && !navEqual(history.state, s)) history.pushState(s, "");
+      else history.replaceState(s, "");
+    } catch (e) { /* historie nedostupná - nevadí */ }
+  }
+
+  function navRestore(s) {
+    navRestoring = true;
+    try {
+      if (calendarQuickEditModal.classList.contains("visible") && s.modal !== navModal()) closeCalendarQuickEdit();
+      if (zivotModal.classList.contains("visible") && s.modal !== "zivot") closeZivotDialog();
+      if (trashPreviewModal.classList.contains("visible") && s.modal !== "trash") closeTrashPreview();
+      if (!s.modal) {
+        [fastingEditModal, pdfRangeModal, newsletterRangeModal].forEach(m => m && m.classList.remove("visible"));
+      }
+      if (JSON.stringify(view) !== JSON.stringify(s.view)) {
+        const v = s.view || { type: "all" };
+        const folderOk = v.type !== "folder" || folders.some(f => f.id === v.id);
+        selectView(folderOk ? v : { type: "all" });
+      }
+      const noteOk = s.note && s.note !== "draft" && allNotes.some(n => n.id === s.note && !n.smazano);
+      if (noteOk) { if (selectedNoteId !== s.note) openNote(s.note); }
+      else if (selectedNoteId) closeEditor();
+      if (window.innerWidth <= 900 && s.col) columnsEl.dataset.view = s.col;
+    } finally {
+      navRestoring = false;
+    }
+  }
+
+  window.addEventListener("popstate", (e) => {
+    const s = e.state;
+    if (!navReady || !s || !s.vtNav) return;
+    // Krok, který vypadá stejně jako aktuální stav, se přeskočí.
+    if (navEqual(s, navSnapshot())) { history.back(); return; }
+    navRestore(s);
+  });
+
+  // ---------- Koncept nové poznámky (v49, 19. 12. 2026, na žádost Iri) ----------
+  // Klik na ＋ (i klik na den v Kalendáři) poznámku do databáze hned
+  // NEZAKLÁDÁ - vznikne jen místní koncept (draftNote) se stejným ID, jaké
+  // pak dostane dokument. Do Firestore se zapíše (setDoc) až při první
+  // změně v editoru nebo v dialogu Kalendáře - všechny zápisy jdou přes
+  // noteWrite(). Když se editor/dialog zavře bez změny, koncept se zahodí.
+  let draftNote = null; // { id, data }
+
+  function isDraft(id) {
+    return !!draftNote && draftNote.id === id;
+  }
+
+  async function noteWrite(id, fields) {
+    const ref = doc(db, NOTES_COL, id);
+    if (isDraft(id)) {
+      const data = { ...draftNote.data, ...fields, vytvoreno: serverTimestamp(), upraveno: serverTimestamp() };
+      draftNote = null; // synchronně, ať další zápis už jde přes updateDoc
+      await setDoc(ref, data);
+      return;
+    }
+    await updateDoc(ref, fields);
+  }
+
+  function discardDraft(id) {
+    if (!isDraft(id)) return;
+    draftNote = null;
+    allNotes = allNotes.filter(n => n.id !== id);
+    renderFolders();
+    renderNotes();
+  }
+
+  // Rozepsanou změnu v editoru (časovač autosave 700 ms) uloží hned - volá se
+  // před zavřením editoru nebo přepnutím na jinou poznámku, aby se změna
+  // neztratila (a koncept se tím případně zapsal).
+  function flushEditorSave() {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    saveCurrentNote();
+  }
+
   async function createNote({ folder, termin = "", switchView = true, openInCalendarDialog = false } = {}) {
     if (!folder) { showToast("Nejprve vytvoř složku"); return null; }
     const newNoteData = {
@@ -3286,22 +3475,16 @@
       hodnoceni: "",
       oblibene: false,
       stitky: [],
-      uid: currentUid,
-      vytvoreno: serverTimestamp(),
-      upraveno: serverTimestamp()
+      uid: currentUid
     };
 
-    let ref;
-    try {
-      ref = await addDoc(collection(db, NOTES_COL), newNoteData);
-    } catch (err) {
-      showToast("Chyba při vytváření poznámky: " + err.message);
-      return null;
-    }
-
-    if (!allNotes.some(n => n.id === ref.id)) {
-      allNotes = [{ id: ref.id, ...newNoteData }, ...allNotes];
-    }
+    // Koncept (v49) - do databáze se zapíše až při první změně, viz noteWrite.
+    flushEditorSave();
+    flushCalendarQuickEditSave();
+    if (draftNote) discardDraft(draftNote.id);
+    const ref = doc(collection(db, NOTES_COL));
+    draftNote = { id: ref.id, data: newNoteData };
+    allNotes = [{ id: ref.id, ...newNoteData, _draft: true }, ...allNotes];
 
     // Přidání poznámky z Kalendáře (tlačítko "+" vpravo nahoře) - poznámka se
     // založí rovnou s dnešním termínem a otevře se v rychlém dialogu Kalendáře
@@ -3439,7 +3622,9 @@
   function renderDashboardView() {
     notesColTitle.textContent = "🏠 Dashboard";
     const favs = visibleNotes().filter(n => n.oblibene);
-    const memoryHtml = memorySectionHtml();
+    // v49 (19. 12. 2026): sekce s náhodnou hláškou ("vzpomínka") z Dashboardu
+    // zrušena na žádost Iri. Funkce memorySectionHtml zůstává nevyužitá.
+    const memoryHtml = "";
     const appsHtml = dashboardAppsHtml();
     if (favs.length === 0 && !memoryHtml) {
       notesList.innerHTML = appsHtml + `<div class="empty-state">Zatím žádné oblíbené poznámky.</div>`;
@@ -3969,7 +4154,7 @@
     if (selectedNoteId === id) editorFavBtn.classList.toggle("active", newVal);
 
     try {
-      await updateDoc(doc(db, NOTES_COL, id), { oblibene: newVal });
+      await noteWrite(id, { oblibene: newVal });
     } catch (err) {
       allNotes = allNotes.map(x => x.id === id ? { ...x, oblibene: !newVal } : x);
       renderFolders();
@@ -3981,6 +4166,11 @@
   const TRASH_RETENTION_DAYS = 30;
 
   async function deleteNoteRow(id) {
+    // Neuložený koncept (v49) se jen zahodí, bez dotazu a bez koše.
+    if (isDraft(id)) {
+      if (selectedNoteId === id) closeEditor(); else discardDraft(id);
+      return;
+    }
     if (!confirm("Přesunout tuto poznámku do koše?")) return;
     if (pendingDeletes.has(id)) return;
     if (selectedNoteId === id) closeEditor();
@@ -4098,11 +4288,13 @@
     trashPreviewMeta.innerHTML = `<span class="note-row-badge" style="background:${color}22;color:${color}">${folderIconPrefix(folder)}${escapeHtml(n.druh || "")}</span><span class="trash-preview-date">${formatDate(n.datum)}</span>${tagsHtml}`;
     trashPreviewContent.innerHTML = n.popis || "<em>Prázdná poznámka</em>";
     trashPreviewModal.classList.add("visible");
+    navSync(true);
   }
 
   function closeTrashPreview() {
     trashPreviewNoteId = null;
     trashPreviewModal.classList.remove("visible");
+    navSync(false);
   }
 
   trashPreviewCloseBtn.addEventListener("click", () => closeTrashPreview());
@@ -4209,6 +4401,10 @@
   });
 
   function openNote(id) {
+    if (selectedNoteId && selectedNoteId !== id) {
+      flushEditorSave();
+      discardDraft(selectedNoteId);
+    }
     const n = allNotes.find(x => x.id === id);
     if (!n) return;
     selectedNoteId = id;
@@ -4244,9 +4440,13 @@
 
     renderNotes();
     if (window.innerWidth <= 900) columnsEl.dataset.view = "editor";
+    navSync(true);
   }
 
   function closeEditor() {
+    const editorWasOpen = !!selectedNoteId;
+    flushEditorSave();
+    if (selectedNoteId) discardDraft(selectedNoteId);
     selectedNoteId = null;
     currentTags = [];
     editorEmpty.style.display = "flex";
@@ -4255,6 +4455,7 @@
     if (window.innerWidth <= 900 && columnsEl.dataset.view === "editor") {
       columnsEl.dataset.view = "notes";
     }
+    if (editorWasOpen) navSync(false);
   }
   function renderTagChips() {
     tagChips.innerHTML = currentTags.map(t => `<span class="tag-chip">#${escapeHtml(t)}<button data-tag="${escapeHtml(t)}" title="Odebrat">×</button></span>`).join("");
@@ -4448,7 +4649,7 @@
     allNotes = allNotes.map(x => x.id === id ? { ...x, stitky: newTags } : x);
     renderCalendarQuickEditTags();
     try {
-      await updateDoc(doc(db, NOTES_COL, id), { stitky: newTags, upraveno: serverTimestamp() });
+      await noteWrite(id, { stitky: newTags, upraveno: serverTimestamp() });
       if (calendarQuickEditNoteId === id) calendarQuickEditStatus.textContent = "Uloženo";
     } catch (err) {
       showToast("Chyba při ukládání štítků: " + err.message);
@@ -4715,7 +4916,7 @@
       // Text poznámky přes limit se neposílá (Firestore by odmítl celý
       // zápis) - ostatní pole se tak uloží aspoň bez něj.
       if (!tooBig) payload.popis = popis;
-      await updateDoc(doc(db, NOTES_COL, noteId), payload);
+      await noteWrite(noteId, payload);
       if (tooBig) {
         const mb = (byteSize(popis) / 1048576).toFixed(1).replace(".", ",");
         saveStatus.textContent = "Text poznámky NEULOŽEN – je moc velký";
@@ -4755,8 +4956,8 @@
     flushPendingWorkBeforeLeaving();
   });
 
-  backToFolders.addEventListener("click", () => columnsEl.dataset.view = "folders");
-  backToNotes.addEventListener("click", () => columnsEl.dataset.view = "notes");
+  backToFolders.addEventListener("click", () => { columnsEl.dataset.view = "folders"; navSync(false); });
+  backToNotes.addEventListener("click", () => { columnsEl.dataset.view = "notes"; navSync(false); });
 
   exportPdfBtn.addEventListener("click", () => {
     if (currentViewNotes().length === 0) { showToast("Není co exportovat"); return; }
@@ -5346,7 +5547,8 @@
       const flush = () => {
         if (!month) return;
         const s = zivotSums(monthItems);
-        html += `<div class="zivot-month-head"><span>${zivotMonthLabel(month)}</span><span>${formatKc(s.prijmy, { sign: true })} · ${formatKc(-s.vydaje, { sign: true })}</span></div>`;
+        // v50: navíc "zbývá" = příjmy − výdaje toho měsíce (bez proplácení a kreditky).
+        html += `<div class="zivot-month-head"><span>${zivotMonthLabel(month)}</span><span>${formatKc(s.prijmy, { sign: true })} · ${formatKc(-s.vydaje, { sign: true })} · zbývá <b>${formatKc(s.prijmy - s.vydaje)}</b></span></div>`;
         html += monthItems.map(zivotRowHtml).join("");
       };
       list.forEach(r => {
@@ -5356,7 +5558,10 @@
       });
       flush();
     }
+    // v48: stejný obsah se nepřekresluje (zachová posun seznamu).
+    if (html === zivotListLastHtml && notesList.firstElementChild && notesList.firstElementChild.classList.contains("zivot-summary")) { renderZivotPanel(); return; }
     notesList.innerHTML = html;
+    zivotListLastHtml = html;
     notesList.querySelectorAll(".zivot-row").forEach(row => {
       row.addEventListener("click", (e) => {
         const rec = zivotRecords.find(x => x.id === row.dataset.id);
@@ -5402,11 +5607,13 @@
     zivotModal.classList.add("visible");
     zivotModal.querySelector(".zivot-card").scrollTop = 0;
     if (!record && window.innerWidth > 900) setTimeout(() => zivotForm.focusAmount(), 50);
+    navSync(true);
   }
 
   function closeZivotDialog() {
     zivotForm.close();
     zivotModal.classList.remove("visible");
+    navSync(false);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -5592,12 +5799,31 @@
     rows.forEach((r, i) => {
       const y = padT + i * rowH;
       const w = Math.max(2, (r.value / max) * plotW);
-      const h = 16, by = y + (rowH - h) / 2, rr = Math.min(4, w / 2);
+      const h = 16, by = y + (rowH - h) / 2;
       const label = r.label.length > 24 ? r.label.slice(0, 23) + "…" : r.label;
+      // Vodorovný pruh se zaobleným koncem vpravo, rovný u osy.
+      const hbar = (x, bw, fill, extra = "") => {
+        const rr = Math.min(4, bw / 2);
+        return `<path d="M${x},${by}H${x + bw - rr}Q${x + bw},${by} ${x + bw},${by + rr}V${by + h - rr}Q${x + bw},${by + h} ${x + bw - rr},${by + h}H${x}Z" fill="${fill}" ${extra}/>`;
+      };
+      const baseFill = r.muted ? "var(--ink-soft)" : "var(--zivot-vydaj)";
+      const baseExtra = r.muted ? 'fill-opacity=".45"' : "";
       svg += `<text x="${labelW - 10}" y="${y + rowH / 2 + 4}" font-size="13" text-anchor="end" fill="var(--ink)">${escapeHtml(label)}</text>`;
-      svg += `<path d="M${labelW},${by}H${labelW + w - rr}Q${labelW + w},${by} ${labelW + w},${by + rr}V${by + h - rr}Q${labelW + w},${by + h} ${labelW + w - rr},${by + h}H${labelW}Z" fill="${r.muted ? "var(--ink-soft)" : "var(--zivot-vydaj)"}" ${r.muted ? 'fill-opacity=".45"' : ""}/>`;
+      // v47: díl se spořením na konci pruhu jinou barvou (jako ve sloupcích výdajů).
+      const sp = Math.min(r.value, r.sporeni || 0);
+      if (sp > 0) {
+        const spW = Math.max(2, (sp / max) * plotW);
+        const baseW = w - spW - 2;
+        if (r.value - sp > 0 && baseW > 0) svg += `<rect x="${labelW}" y="${by}" width="${baseW}" height="${h}" fill="${baseFill}" ${baseExtra}/>`;
+        const spX = r.value - sp > 0 && baseW > 0 ? labelW + baseW + 2 : labelW;
+        svg += hbar(spX, labelW + w - spX, "var(--zivot-sporeni)");
+      } else {
+        svg += hbar(labelW, w, baseFill, baseExtra);
+      }
       svg += `<text x="${labelW + w + 8}" y="${y + rowH / 2 + 4}" font-size="12.5" fill="var(--ink-soft)">${formatKc(r.value)}</text>`;
-      svg += `<rect x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent" class="zivot-hit" data-tip="${zivotTipAttr([`<b>${escapeHtml(r.label)}</b>`, `${formatKc(r.value)} (${r.count} ${r.count === 1 ? "záznam" : r.count < 5 ? "záznamy" : "záznamů"})`])}"/>`;
+      const tip = [`<b>${escapeHtml(r.label)}</b>`, `${formatKc(r.value)} (${r.count} ${r.count === 1 ? "záznam" : r.count < 5 ? "záznamy" : "záznamů"})`];
+      if (sp > 0) tip.push(`z toho spoření ${formatKc(sp)}`);
+      svg += `<rect x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent" class="zivot-hit" data-tip="${zivotTipAttr(tip)}"/>`;
     });
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Výdaje podle štítků">${svg}</svg>`;
   }
@@ -5648,15 +5874,16 @@
 
     // Výdaje podle štítků (bez proplácení). Záznam s více štítky se počítá u každého z nich.
     const tagMap = new Map();
-    let noTag = { value: 0, count: 0 };
+    let noTag = { value: 0, count: 0, sporeni: 0 };
     inRange.filter(r => zivotKind(r) === "vydaje").forEach(r => {
       const c = Number(r.castka) || 0;
+      const sp = zivotIsSporeni(r) ? c : 0;
       const ts = Array.isArray(r.stitky) && r.stitky.length ? r.stitky : null;
-      if (!ts) { noTag.value += c; noTag.count++; return; }
+      if (!ts) { noTag.value += c; noTag.count++; noTag.sporeni += sp; return; }
       ts.forEach(t => {
         const key = normalizeTagKey(t);
-        const e = tagMap.get(key) || { label: t, value: 0, count: 0 };
-        e.value += c; e.count++;
+        const e = tagMap.get(key) || { label: t, value: 0, count: 0, sporeni: 0 };
+        e.value += c; e.count++; e.sporeni += sp;
         tagMap.set(key, e);
       });
     });
@@ -5664,9 +5891,9 @@
     if (tagRows.length > 10) {
       const rest = tagRows.slice(10);
       tagRows = tagRows.slice(0, 10);
-      tagRows.push({ label: `Ostatní (${rest.length})`, value: rest.reduce((a, r) => a + r.value, 0), count: rest.reduce((a, r) => a + r.count, 0), muted: true });
+      tagRows.push({ label: `Ostatní (${rest.length})`, value: rest.reduce((a, r) => a + r.value, 0), count: rest.reduce((a, r) => a + r.count, 0), sporeni: rest.reduce((a, r) => a + r.sporeni, 0), muted: true });
     }
-    if (noTag.count) tagRows.push({ label: "Bez štítku", value: noTag.value, count: noTag.count, muted: true });
+    if (noTag.count) tagRows.push({ label: "Bez štítku", value: noTag.value, count: noTag.count, sporeni: noTag.sporeni, muted: true });
 
     const hasProp = months.some(m => m.propVydano || m.propVraceno) || Math.abs(totalZbyva) > 0.004;
     const legend = (items) => `<div class="stat-chart-legend">${items.map(it => `<span class="stat-chart-legend-item"><span class="zivot-swatch ${it.round ? "zivot-swatch-round" : ""}" style="background:${it.color}"></span>${it.label}</span>`).join("")}</div>`;
@@ -5675,7 +5902,7 @@
       <td>${zivotMonthLabel(m.key)}</td><td>${formatKc(m.prijmy)}</td><td>${formatKc(m.vydaje)}</td><td>${formatKc(m.sporeni)}</td><td>${formatKc(m.prijmy - m.vydaje, { sign: true })}</td><td>${formatKc(m.zustatek)}</td>
       <td>${formatKc(m.propVydano)}</td><td>${formatKc(m.propVraceno)}</td><td>${formatKc(m.zbyva)}</td></tr>`).join("");
 
-    zivotPanel.innerHTML = `<div class="zivot-panel-inner">
+    const panelHtml = `<div class="zivot-panel-inner">
       <div class="zivot-panel-head">
         <h2>💰 Přehled</h2>
         <div class="zivot-range">
@@ -5717,7 +5944,7 @@
       <div class="stat-chart-card zivot-chart-card">
         <h3>Výdaje podle štítků</h3>
         <p class="zivot-chart-sub">Za zvolené období, bez proplácení a kreditky. Záznam s více štítky se počítá u každého z nich.</p>
-        ${tagRows.length ? zivotTagChartSvg(tagRows) : `<div class="empty-state">V tomto období nejsou žádné výdaje.</div>`}
+        ${tagRows.length ? zivotTagChartSvg(tagRows) + (tagRows.some(r => r.sporeni > 0) ? legend([{ label: "Výdaje", color: "var(--zivot-vydaj)" }, { label: "z toho spoření", color: "var(--zivot-sporeni)" }]) : "") : `<div class="empty-state">V tomto období nejsou žádné výdaje.</div>`}
       </div>
       <details class="zivot-table-wrap">
         <summary>Tabulka po měsících</summary>
@@ -5728,6 +5955,17 @@
       </details>
       <div class="zivot-tip" id="zivotTip"></div>
     </div>`;
+    // v48: překreslit jen při skutečné změně a zachovat posun stránky
+    // i rozbalenou tabulku po měsících.
+    if (panelHtml === zivotPanelLastHtml) return;
+    const keepScroll = zivotPanel.scrollTop;
+    const oldDetails = zivotPanel.querySelector(".zivot-table-wrap");
+    const tableOpen = oldDetails ? oldDetails.open : false;
+    zivotPanel.innerHTML = panelHtml;
+    zivotPanelLastHtml = panelHtml;
+    const newDetails = zivotPanel.querySelector(".zivot-table-wrap");
+    if (newDetails && tableOpen) newDetails.open = true;
+    zivotPanel.scrollTop = keepScroll;
   }
 
   zivotPanel.addEventListener("change", (e) => {
@@ -5766,9 +6004,15 @@
   });
   // Přechod z mobilní šířky na počítačovou (otočení tabletu, zvětšení okna).
   let zivotResizeTimer = null;
+  let zivotLastWidth = window.innerWidth;
   window.addEventListener("resize", () => {
     clearTimeout(zivotResizeTimer);
-    zivotResizeTimer = setTimeout(() => { if (view.type === "zivot") renderZivotPanel(); }, 200);
+    zivotResizeTimer = setTimeout(() => {
+      // Jen změna šířky (ne výšky - na mobilu se mění při skrolování lišta prohlížeče).
+      if (window.innerWidth === zivotLastWidth) return;
+      zivotLastWidth = window.innerWidth;
+      if (view.type === "zivot") renderZivotPanel();
+    }, 200);
   });
 
   const HTML_PROXIES = [

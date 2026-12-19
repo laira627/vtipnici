@@ -23,29 +23,9 @@
     } catch (e) {}
   })();
 </script>
-<script>
-  // Kdyz je stranka otevrena jako quick.html?termin=1 (druha ikona na
-  // plose pro rezim "Termin na zitra"), musi se pouzit JINY manifest -
-  // ten s vlastnim start_url vcetne "?termin=1". Android totiz pri
-  // "Pridat na plochu" pouziva pro spusteni z ikony start_url z manifestu
-  // MISTO skutecne adresy, ze ktere se zastupce vytvaril - bez tohohle
-  // prepnuti by obe ikony (bezny Quick i Termin) vzdy skoncily na stejnem
-  // (spolecnem) start_url a rezim Termin by se tak z plochy nikdy
-  // nespustil. Musi byt inline a co nejdriv v <head>, aby to platilo uz
-  // ve chvili, kdy prohlizec zjistuje, jestli je stranka "instalovatelna".
-  if (new URLSearchParams(location.search).get("termin") === "1") {
-    document.getElementById("manifestLink").href = "manifest-quick-termin.json";
-    // Ikona "Termín na zítra" má od 4. 9. 2026 žluté pozadí (na rozdíl od
-    // zeleného u běžného Zápisu) - ať jde na první pohled poznat, která
-    // zástupná ikona na ploše je která. Přepnutí platí jak pro ikonu na
-    // ploše (manifest výše), tak pro ikonu v záložce prohlížeče (favicony
-    // níže) - obojí musí být nastaveno co nejdřív v <head>, viz komentář výše.
-    document.addEventListener("DOMContentLoaded", () => {
-      document.getElementById("favicon32Link").href = "favicon-32-quick-yellow.png";
-      document.getElementById("favicon16Link").href = "favicon-16-quick-yellow.png";
-    });
-  }
-</script>
+<!-- Režim quick.html?termin=1 ("Termín na zítra", žlutá ikona) zrušen
+     19. 12. 2026 (v49) na žádost Iri. Adresa s ?termin=1 teď otevře
+     běžný rychlý zápis. -->
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32-quick.png" id="favicon32Link">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16-quick.png" id="favicon16Link">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Ctext%20y%3D%22.9em%22%20font-size%3D%2290%22%3E%F0%9F%93%8C%3C/text%3E%3C/svg%3E">
@@ -378,12 +358,6 @@
     return new Date(d.getTime() - tzOffsetMs).toISOString().slice(0, 10);
   }
 
-  // Rezim "Termin na zitra": otevre se pres quick.html?termin=1 (druha ikona
-  // na plose vedle bezneho Quick). Datum, Druh a Nazev se chovaji uplne
-  // stejne jako v bezicim Quick - meni se jen predvyplneni pole Termin,
-  // kam se rovnou da kurzor a automaticky start diktovani do Popisu.
-  const terminMode = new URLSearchParams(location.search).get("termin") === "1";
-
   function localTomorrowStr() {
     const d = new Date();
     d.setDate(d.getDate() + 1);
@@ -633,18 +607,7 @@
       entryScreen.style.display = "block";
       resetDate();
       subscribeFolders(user.uid);
-      if (terminMode) {
-        terminEl.value = localTomorrowStr();
-        autoFillTerminCas();
-        setTimeout(() => {
-          popisEl.focus();
-          if (SpeechRecognitionCtor && micBtn && micBtn.style.display !== "none") {
-            micBtn.click();
-          }
-        }, 200);
-      } else {
-        setTimeout(() => nazevEl.focus(), 200);
-      }
+      setTimeout(() => nazevEl.focus(), 200);
     } else {
       currentUid = null;
       loginScreen.style.display = "block";
