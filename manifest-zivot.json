@@ -1,0 +1,12 @@
+{
+  "name": "To je život — Vtipníci",
+  "short_name": "Život",
+  "start_url": "zivot.html",
+  "display": "standalone",
+  "background_color": "#e3f4f0",
+  "theme_color": "#13877a",
+  "icons": [
+    { "src": "icon-192-zivot.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512-zivot.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
