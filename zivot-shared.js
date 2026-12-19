@@ -12,7 +12,7 @@
 //   zivotZaznamy/<auto-id>:
 //     uid, datum (ISO den), typ ("prijem" | "vydaj"), castka (číslo v Kč,
 //     vždy kladné, na 2 desetinná místa), stitky (pole), popis (prostý
-//     text), proplatit (bool), kreditka (bool, od v42), priloha (null nebo {id, nazev, mime,
+//     text), proplatit (bool), kreditka (bool, od v42; od v44 jen evidenční - nepočítá se), priloha (null nebo {id, nazev, mime,
 //     velikost, casti}), vytvoreno, upraveno
 //   zivotPrilohy/<zaznamId>_<prilohaId>_<poradi>:
 //     uid, zaznamId, prilohaId, poradi, data (kus base64 data-URL)
@@ -297,7 +297,7 @@ export function createZivotForm(container, opts) {
     </div>
     <div class="zf-field"><label for="zfPopis${n}">Popis</label><textarea id="zfPopis${n}" class="zf-popis" rows="3" placeholder="Za co / od koho…"></textarea></div>
     <label class="zf-check"><input type="checkbox" class="zf-proplatit"><span>Proplatit<span class="zf-check-hint">Peníze, které se vrací (zaplaceno za někoho, nebo jeho vrácení). Nepočítají se mezi běžné příjmy a výdaje.</span></span></label>
-    <label class="zf-check"><input type="checkbox" class="zf-kreditka"><span>💳 Kreditka<span class="zf-check-hint">Výdaj se počítá do výdajů normálně, příjem (např. splátka kreditky) se do příjmů nepočítá. „Proplatit“ má přednost.</span></span></label>
+    <label class="zf-check"><input type="checkbox" class="zf-kreditka"><span>💳 Kreditka<span class="zf-check-hint">Jen evidence – nepočítá se do příjmů ani výdajů. Po splacení kreditky zapiš běžný výdaj a příjem s kreditkou. „Proplatit“ má přednost.</span></span></label>
     <div class="zf-field">
       <span class="zf-label">Příloha</span>
       <div class="zf-att">

@@ -928,9 +928,9 @@
   // ?v=43: číslo za otazníkem nutí prohlížeč stáhnout novou verzi modulu
   // místo staré kopie z mezipaměti (v42 se kvůli tomu kreditka hned neukázala).
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
-  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL } from "./zivot-shared.js?v=43";
+  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL } from "./zivot-shared.js?v=44";
 
-  const APP_VERSION = "43";
+  const APP_VERSION = "44";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -5174,10 +5174,11 @@
   // k proplacení minus součet příjmů k proplacení od začátku evidence
   // (vyrovnat se nemusí v rámci jednoho měsíce).
   //
-  // Příznak "kreditka" (v42, 19. 12. 2026): výdaj placený kreditkou se do
-  // výdajů počítá normálně, příjem s tímto příznakem (např. splátka kreditky)
-  // se do příjmů NEPOČÍTÁ. Má-li záznam oba příznaky, má přednost "proplatit"
-  // (nepočítá se ani do příjmů, ani do výdajů).
+  // Příznak "kreditka" (v42, upraveno v44 19. 12. 2026): jen evidenční
+  // položka - výdaj ani příjem s tímto příznakem se do příjmů/výdajů
+  // NEPOČÍTÁ. Po splacení kreditky Iri zapíše běžný výdaj (počítá se) a
+  // příjem s příznakem kreditka (splátka, nepočítá se). Má-li záznam i
+  // "proplatit", má přednost proplatit (jde do proplácení).
   // (Stavové proměnné jsou deklarované nahoře u ostatních, hned za `view`,
   // protože renderNotes() se může volat dřív, než se sem kód dostane.)
 
@@ -5240,16 +5241,16 @@
     }).sort(zivotSortDesc);
   }
 
-  // Kam se záznam započítá: proplatit má přednost před kreditkou; příjem na
-  // kreditku se do příjmů nepočítá (vede se zvlášť jako kreditPrijato).
+  // Kam se záznam započítá: proplatit má přednost před kreditkou; kreditka
+  // se nepočítá do příjmů ani výdajů (vede se zvlášť: utraceno / splaceno).
   function zivotKind(r) {
     if (r.proplatit) return r.typ === "vydaj" ? "propVydano" : "propVraceno";
-    if (r.typ === "prijem") return r.kreditka ? "kreditPrijato" : "prijmy";
-    return "vydaje";
+    if (r.kreditka) return r.typ === "vydaj" ? "kreditVydano" : "kreditPrijato";
+    return r.typ === "prijem" ? "prijmy" : "vydaje";
   }
 
   function zivotSums(list) {
-    const s = { prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, propCount: 0, kreditPrijato: 0 };
+    const s = { prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, propCount: 0, kreditVydano: 0, kreditPrijato: 0 };
     list.forEach(r => {
       const c = Number(r.castka) || 0;
       const k = zivotKind(r);
@@ -5268,7 +5269,7 @@
     const sign = r.typ === "prijem" ? 1 : -1;
     const tags = (Array.isArray(r.stitky) ? r.stitky : []).map(t => `<span class="tag-pill">#${escapeHtml(t)}</span>`).join("");
     const badges = (r.proplatit ? `<span class="zivot-badge-prop" title="Proplatit">↺ proplatit</span>` : "")
-      + (r.kreditka ? `<span class="zivot-badge-kredit" title="Kreditka${r.typ === "prijem" && !r.proplatit ? " – nepočítá se do příjmů" : ""}">💳 kreditka</span>` : "")
+      + (r.kreditka ? `<span class="zivot-badge-kredit" title="Kreditka${r.proplatit ? "" : " – nepočítá se do příjmů ani výdajů"}">💳 kreditka</span>` : "")
       + (r.priloha ? `<span class="zivot-badge-att" title="Příloha: ${escapeHtml(r.priloha.nazev || "")}">📎</span>` : "");
     const popis = (r.popis || "").split("\n")[0];
     return `<div class="zivot-row zivot-row-${r.typ === "prijem" ? "prijem" : "vydaj"} ${r.proplatit ? "zivot-row-prop" : ""}" data-id="${r.id}">
@@ -5285,7 +5286,7 @@
   function zivotSummaryHtml(list) {
     const s = zivotSums(list);
     const rozdil = s.prijmy - s.vydaje;
-    const kreditHtml = s.kreditPrijato ? `<div class="zivot-sum-prop">💳 Příjmy na kreditku (nepočítají se): ${formatKc(s.kreditPrijato)}</div>` : "";
+    const kreditHtml = (s.kreditVydano || s.kreditPrijato) ? `<div class="zivot-sum-prop">💳 Kreditka (nepočítá se): utraceno ${formatKc(s.kreditVydano)} · splaceno ${formatKc(s.kreditPrijato)} · <b>zbývá splatit ${formatKc(s.kreditVydano - s.kreditPrijato)}</b></div>` : "";
     const propHtml = s.propCount ? `<div class="zivot-sum-prop">↺ K proplacení: vydáno ${formatKc(s.propVydano)} · vráceno ${formatKc(s.propVraceno)} · <b>zbývá ${formatKc(s.propVydano - s.propVraceno)}</b></div>` : "";
     return `<div class="zivot-summary">
       <div class="zivot-sum-grid">
@@ -5452,8 +5453,11 @@
     const b = zivotDataMonthBounds();
     if (preset === "letos") return { from: `${year}-01`, to: `${year}-12` };
     if (preset === "loni") { const y = String(Number(year) - 1); return { from: `${y}-01`, to: `${y}-12` }; }
-    if (preset === "vse") return { from: b.min || cur, to: (b.max && b.max > cur) ? b.max : cur };
-    return { from: zivotAddMonths(cur, -11), to: cur };
+    // Konec období = aktuální měsíc, nebo poslední budoucí měsíc se
+    // zadanými (plánovanými) záznamy, je-li pozdější (v44).
+    const end = (b.max && b.max > cur) ? b.max : cur;
+    if (preset === "vse") return { from: b.min || cur, to: end };
+    return { from: zivotAddMonths(cur, -11), to: end };
   }
 
   function zivotNiceTicks(min, max, count = 5) {
@@ -5509,6 +5513,10 @@
     const y0 = yFor(0);
     svg += `<line x1="${padL}" y1="${y0}" x2="${W - padR}" y2="${y0}" stroke="var(--ink-soft)" stroke-opacity=".55" stroke-width="1"/>`;
     const labelStep = Math.max(1, Math.ceil(n / 14));
+    const curKey = localTodayStr().slice(0, 7);
+    months.forEach((m, i) => {
+      if (m.key > curKey) svg += `<rect x="${padL + slot * i}" y="${padT}" width="${slot}" height="${plotH}" fill="var(--ink)" fill-opacity=".05"/>`;
+    });
     months.forEach((m, i) => {
       const cx = padL + slot * i + slot / 2;
       const x0 = cx - groupW / 2;
@@ -5531,7 +5539,7 @@
     }
     // Neviditelné plochy pro hover - celý měsíc, větší než samotné sloupce.
     months.forEach((m, i) => {
-      const lines = [`<b>${zivotMonthLabel(m.key)}</b>`]
+      const lines = [`<b>${zivotMonthLabel(m.key)}${m.key > curKey ? " (plán)" : ""}</b>`]
         .concat(series.map(s => `${s.label}: ${formatKc(m[s.key] || 0)}`))
         .concat(line ? [`${line.label}: ${formatKc(m[line.key] || 0)}`] : []);
       svg += `<rect x="${padL + slot * i}" y="${padT}" width="${slot}" height="${plotH}" fill="transparent" class="zivot-hit" data-tip="${zivotTipAttr(lines)}"/>`;
@@ -5570,7 +5578,7 @@
     const optMonths = zivotMonthsBetween(optMin, optMax).reverse();
     const opt = (sel) => optMonths.map(k => `<option value="${k}" ${k === sel ? "selected" : ""}>${zivotMonthLabel(k)}</option>`).join("");
 
-    const months = zivotMonthsBetween(from, to).map(key => ({ key, prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, kreditPrijato: 0, zbyva: 0, zustatek: 0 }));
+    const months = zivotMonthsBetween(from, to).map(key => ({ key, prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, kreditVydano: 0, kreditPrijato: 0, zbyva: 0, zustatek: 0 }));
     const byKey = new Map(months.map(m => [m.key, m]));
     const inRange = [];
     zivotRecords.forEach(r => {
@@ -5597,13 +5605,14 @@
       else if (k === "vydaje") bal -= Number(r.castka) || 0;
     });
     months.forEach(m => { bal += m.prijmy - m.vydaje; m.zustatek = Math.round(bal * 100) / 100; });
-    const totalZbyva = zivotRecords.reduce((a, r) => a + (r.proplatit ? (r.typ === "vydaj" ? 1 : -1) * (Number(r.castka) || 0) : 0), 0);
+    const todayIso = localTodayStr();
+    const totalZbyva = zivotRecords.reduce((a, r) => a + (r.proplatit && (r.datum || "") <= todayIso ? (r.typ === "vydaj" ? 1 : -1) * (Number(r.castka) || 0) : 0), 0);
     const s = zivotSums(inRange);
 
     // Výdaje podle štítků (bez proplácení). Záznam s více štítky se počítá u každého z nich.
     const tagMap = new Map();
     let noTag = { value: 0, count: 0 };
-    inRange.filter(r => !r.proplatit && r.typ === "vydaj").forEach(r => {
+    inRange.filter(r => zivotKind(r) === "vydaje").forEach(r => {
       const c = Number(r.castka) || 0;
       const ts = Array.isArray(r.stitky) && r.stitky.length ? r.stitky : null;
       if (!ts) { noTag.value += c; noTag.count++; return; }
@@ -5644,14 +5653,14 @@
         </div>
       </div>
       <div class="zivot-tiles">
-        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><span class="zivot-tile-value">${formatKc(s.prijmy)}</span>${s.kreditPrijato ? `<span class="zivot-tile-sub">bez příjmů na kreditku (${formatKc(s.kreditPrijato)})</span>` : ""}</div>
+        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><span class="zivot-tile-value">${formatKc(s.prijmy)}</span></div>
         <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><span class="zivot-tile-value">${formatKc(s.vydaje)}</span></div>
         <div class="zivot-tile"><span class="zivot-tile-label">Rozdíl</span><span class="zivot-tile-value">${formatKc(s.prijmy - s.vydaje, { sign: true })}</span></div>
         <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-swatch-round zivot-sw-prop"></span>Zbývá proplatit</span><span class="zivot-tile-value">${formatKc(totalZbyva)}</span><span class="zivot-tile-sub">celkem k dnešku</span></div>
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Příjmy a výdaje po měsících</h3>
-        <p class="zivot-chart-sub">Bez položek k proplacení a bez příjmů na kreditku. Čára ukazuje zůstatek – součet příjmů minus výdajů od začátku evidence ke konci měsíce.</p>
+        <p class="zivot-chart-sub">Bez položek k proplacení a bez kreditky. Budoucí měsíce (šedé pozadí) jsou plán. Čára ukazuje zůstatek – součet příjmů minus výdajů od začátku evidence ke konci měsíce.</p>
         ${zivotBarChartSvg(months, [
           { key: "prijmy", label: "Příjmy", color: "var(--zivot-prijem)" },
           { key: "vydaje", label: "Výdaje", color: "var(--zivot-vydaj)" }
@@ -5670,7 +5679,7 @@
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Výdaje podle štítků</h3>
-        <p class="zivot-chart-sub">Za zvolené období, bez proplácení. Záznam s více štítky se počítá u každého z nich.</p>
+        <p class="zivot-chart-sub">Za zvolené období, bez proplácení a kreditky. Záznam s více štítky se počítá u každého z nich.</p>
         ${tagRows.length ? zivotTagChartSvg(tagRows) : `<div class="empty-state">V tomto období nejsou žádné výdaje.</div>`}
       </div>
       <details class="zivot-table-wrap">
