@@ -12,7 +12,7 @@
 //   zivotZaznamy/<auto-id>:
 //     uid, datum (ISO den), typ ("prijem" | "vydaj"), castka (číslo v Kč,
 //     vždy kladné, na 2 desetinná místa), stitky (pole), popis (prostý
-//     text), proplatit (bool), priloha (null nebo {id, nazev, mime,
+//     text), proplatit (bool), kreditka (bool, od v42), priloha (null nebo {id, nazev, mime,
 //     velikost, casti}), vytvoreno, upraveno
 //   zivotPrilohy/<zaznamId>_<prilohaId>_<poradi>:
 //     uid, zaznamId, prilohaId, poradi, data (kus base64 data-URL)
@@ -297,6 +297,7 @@ export function createZivotForm(container, opts) {
     </div>
     <div class="zf-field"><label for="zfPopis${n}">Popis</label><textarea id="zfPopis${n}" class="zf-popis" rows="3" placeholder="Za co / od koho…"></textarea></div>
     <label class="zf-check"><input type="checkbox" class="zf-proplatit"><span>Proplatit<span class="zf-check-hint">Peníze, které se vrací (zaplaceno za někoho, nebo jeho vrácení). Nepočítají se mezi běžné příjmy a výdaje.</span></span></label>
+    <label class="zf-check"><input type="checkbox" class="zf-kreditka"><span>💳 Kreditka<span class="zf-check-hint">Výdaj se počítá do výdajů normálně, příjem (např. splátka kreditky) se do příjmů nepočítá. „Proplatit“ má přednost.</span></span></label>
     <div class="zf-field">
       <span class="zf-label">Příloha</span>
       <div class="zf-att">
@@ -325,6 +326,7 @@ export function createZivotForm(container, opts) {
   const suggestEl = q(".zf-suggest");
   const popisEl = q(".zf-popis");
   const proplatitEl = q(".zf-proplatit");
+  const kreditkaEl = q(".zf-kreditka");
   const attCurrent = q(".zf-att-current");
   const fileEl = q(".zf-file");
   const statusEl = q(".zf-status");
@@ -506,6 +508,7 @@ export function createZivotForm(container, opts) {
     castkaEl.value = record ? String(record.castka).replace(".", ",") : "";
     popisEl.value = record ? (record.popis || "") : "";
     proplatitEl.checked = !!(record && record.proplatit);
+    kreditkaEl.checked = !!(record && record.kreditka);
     tagInput.value = "";
     hideSuggest();
     renderChips();
@@ -545,7 +548,7 @@ export function createZivotForm(container, opts) {
       }
       const data = {
         uid, datum, typ: getType(), castka, stitky: tags.slice(),
-        popis: popisEl.value.trim(), proplatit: proplatitEl.checked, priloha,
+        popis: popisEl.value.trim(), proplatit: proplatitEl.checked, kreditka: kreditkaEl.checked, priloha,
         upraveno: serverTimestamp()
       };
       if (isNew) { data.vytvoreno = serverTimestamp(); batch.set(recRef, data); }

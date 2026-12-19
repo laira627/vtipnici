@@ -228,7 +228,7 @@
       const desc = [(r.stitky || []).map(t => "#" + t).join(" "), (r.popis || "").split("\n")[0]].filter(Boolean).join(" · ");
       return `<div class="recent-row ${r.typ === "prijem" ? "prijem" : ""} ${r.proplatit ? "prop" : ""}" data-id="${r.id}">
         <div class="recent-main">
-          <div class="recent-date">${formatDate(r.datum)}${r.proplatit ? " · ↺ proplatit" : ""}${r.priloha ? " · 📎" : ""}</div>
+          <div class="recent-date">${formatDate(r.datum)}${r.proplatit ? " · ↺ proplatit" : ""}${r.kreditka ? " · 💳" : ""}${r.priloha ? " · 📎" : ""}</div>
           <div class="recent-desc">${escapeHtml(desc || (r.typ === "prijem" ? "Příjem" : "Výdaj"))}</div>
         </div>
         <div class="recent-amount">${formatKc(sign * (Number(r.castka) || 0), { sign: true })}</div>
