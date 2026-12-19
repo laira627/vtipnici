@@ -12,7 +12,8 @@
 //   zivotZaznamy/<auto-id>:
 //     uid, datum (ISO den), typ ("prijem" | "vydaj"), castka (číslo v Kč,
 //     vždy kladné, na 2 desetinná místa), stitky (pole), popis (prostý
-//     text), proplatit (bool), kreditka (bool, od v42; od v44 jen evidenční - nepočítá se), priloha (null nebo {id, nazev, mime,
+//     text), proplatit (bool), kreditka (bool, od v42; od v44 jen evidenční - nepočítá se),
+//     sporeni (bool, od v46; jen u výdajů - počítá se do výdajů, v grafu jinou barvou), priloha (null nebo {id, nazev, mime,
 //     velikost, casti}), vytvoreno, upraveno
 //   zivotPrilohy/<zaznamId>_<prilohaId>_<poradi>:
 //     uid, zaznamId, prilohaId, poradi, data (kus base64 data-URL)
@@ -298,6 +299,7 @@ export function createZivotForm(container, opts) {
     <div class="zf-field"><label for="zfPopis${n}">Popis</label><textarea id="zfPopis${n}" class="zf-popis" rows="3" placeholder="Za co / od koho…"></textarea></div>
     <label class="zf-check"><input type="checkbox" class="zf-proplatit"><span>Proplatit<span class="zf-check-hint">Peníze, které se vrací (zaplaceno za někoho, nebo jeho vrácení). Nepočítají se mezi běžné příjmy a výdaje.</span></span></label>
     <label class="zf-check"><input type="checkbox" class="zf-kreditka"><span>💳 Kreditka<span class="zf-check-hint">Jen evidence – nepočítá se do příjmů ani výdajů. Po splacení kreditky zapiš běžný výdaj a příjem s kreditkou. „Proplatit“ má přednost.</span></span></label>
+    <label class="zf-check zf-sporeni-wrap"><input type="checkbox" class="zf-sporeni"><span>🐷 Spoření<span class="zf-check-hint">Penzijní spoření, zlato, akcie… Počítá se do výdajů, v grafu se ukáže jinou barvou.</span></span></label>
     <div class="zf-field">
       <span class="zf-label">Příloha</span>
       <div class="zf-att">
@@ -327,6 +329,8 @@ export function createZivotForm(container, opts) {
   const popisEl = q(".zf-popis");
   const proplatitEl = q(".zf-proplatit");
   const kreditkaEl = q(".zf-kreditka");
+  const sporeniEl = q(".zf-sporeni");
+  const sporeniWrap = q(".zf-sporeni-wrap");
   const attCurrent = q(".zf-att-current");
   const fileEl = q(".zf-file");
   const statusEl = q(".zf-status");
@@ -350,6 +354,8 @@ export function createZivotForm(container, opts) {
   function setType(typ) {
     typeInputs.forEach(i => { i.checked = i.value === typ; });
     typeOpts.forEach(o => o.classList.toggle("zf-on", o.querySelector("input").checked));
+    // Spoření dává smysl jen u výdaje (v46) - u příjmu se zaškrtávátko schová.
+    sporeniWrap.style.display = typ === "prijem" ? "none" : "";
   }
   typeInputs.forEach(i => i.addEventListener("change", () => setType(i.value)));
   function getType() {
@@ -509,6 +515,7 @@ export function createZivotForm(container, opts) {
     popisEl.value = record ? (record.popis || "") : "";
     proplatitEl.checked = !!(record && record.proplatit);
     kreditkaEl.checked = !!(record && record.kreditka);
+    sporeniEl.checked = !!(record && record.sporeni);
     tagInput.value = "";
     hideSuggest();
     renderChips();
@@ -548,7 +555,8 @@ export function createZivotForm(container, opts) {
       }
       const data = {
         uid, datum, typ: getType(), castka, stitky: tags.slice(),
-        popis: popisEl.value.trim(), proplatit: proplatitEl.checked, kreditka: kreditkaEl.checked, priloha,
+        popis: popisEl.value.trim(), proplatit: proplatitEl.checked, kreditka: kreditkaEl.checked,
+        sporeni: getType() === "vydaj" && sporeniEl.checked, priloha,
         upraveno: serverTimestamp()
       };
       if (isNew) { data.vytvoreno = serverTimestamp(); batch.set(recRef, data); }
@@ -593,6 +601,20 @@ export function createZivotForm(container, opts) {
       fill(null);
       if (defaults.datum) datumEl.value = defaults.datum;
       if (defaults.typ) setType(defaults.typ);
+    },
+    // Kopie záznamu (v45): nový záznam předvyplněný podle `record`, ale
+    // s dnešním datem a bez přílohy (příloha se nekopíruje).
+    openCopy(record) {
+      fill(null);
+      titleEl.textContent = "Kopie záznamu";
+      setType(record.typ === "prijem" ? "prijem" : "vydaj");
+      castkaEl.value = record.castka != null ? String(record.castka).replace(".", ",") : "";
+      popisEl.value = record.popis || "";
+      proplatitEl.checked = !!record.proplatit;
+      kreditkaEl.checked = !!record.kreditka;
+      sporeniEl.checked = !!record.sporeni;
+      tags = Array.isArray(record.stitky) ? [...record.stitky] : [];
+      renderChips();
     },
     openEdit(record) { fill(record); },
     focusAmount() { castkaEl.focus(); },

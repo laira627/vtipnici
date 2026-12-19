@@ -50,8 +50,9 @@
     --fasting-amber: #c97a1f;
     --zivot-prijem: #00b894;
     --zivot-vydaj: #f47230;
-    --zivot-prop: #6a4ce2;
-    --zivot-zustatek: #257de0;
+    --zivot-prop: var(--ink-soft);
+    --zivot-zustatek: var(--ink);
+    --zivot-sporeni: #6a4ce2;
   }
   html[data-theme="dark"] {
     --bg: #0f0c09;
@@ -79,8 +80,9 @@
     --fasting-amber: #e0a545;
     --zivot-prijem: #00a888;
     --zivot-vydaj: #e76624;
-    --zivot-prop: #9887ef;
-    --zivot-zustatek: #338ced;
+    --zivot-prop: var(--ink-soft);
+    --zivot-zustatek: var(--ink);
+    --zivot-sporeni: #9887ef;
   }
   * { box-sizing: border-box; }
   html { color-scheme: light; }
@@ -534,13 +536,15 @@
   .zivot-sum-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
   .zivot-sum-item { display: flex; flex-direction: column; font-size: 14px; }
   .zivot-sum-label { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); display: flex; align-items: center; gap: 5px; }
+  .zivot-sum-sub { font-size: 11.5px; color: var(--ink-soft); }
   .zivot-sum-prop { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
   .zivot-sum-prop b { color: var(--ink); }
   .zivot-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
   .zivot-swatch-round { border-radius: 50%; }
   .zivot-sw-prijem { background: var(--zivot-prijem); }
   .zivot-sw-vydaj { background: var(--zivot-vydaj); }
-  .zivot-sw-prop { background: var(--zivot-prop); }
+  .zivot-sw-prop { background: var(--ink-soft); }
+  .zivot-sw-sporeni { background: var(--zivot-sporeni); }
   .zivot-month-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink-soft); padding: 10px 4px 6px; text-transform: uppercase; letter-spacing: .02em; }
   .zivot-month-head span:last-child { text-transform: none; font-weight: 600; }
   .zivot-row { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--zivot-vydaj); border-radius: 10px; padding: 9px 12px; margin-bottom: 7px; cursor: pointer; }
@@ -551,12 +555,15 @@
   .zivot-row-date { font-size: 12px; color: var(--ink-soft); font-weight: 600; }
   .zivot-row-type { font-size: 11px; color: var(--ink-soft); text-transform: uppercase; font-weight: 700; letter-spacing: .03em; }
   .zivot-row-amount { margin-left: auto; font-weight: 800; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .zivot-row-copy { flex-shrink: 0; align-self: center; background: transparent; border: 1px solid transparent; border-radius: 7px; color: var(--ink-soft); cursor: pointer; padding: 4px 5px; line-height: 0; margin-right: -6px; }
+  .zivot-row-copy:hover { background: var(--paper); border-color: var(--line); color: var(--accent-dark); }
   .zivot-row-desc { font-size: 13px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .zivot-row-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; }
+  .zivot-badge-sporeni { font-size: 10.5px; font-weight: 700; color: var(--zivot-sporeni); border: 1px solid var(--zivot-sporeni); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
   .zivot-badge-prop { font-size: 10.5px; font-weight: 700; color: var(--zivot-prop); border: 1px solid var(--zivot-prop); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
   .zivot-badge-att { font-size: 12px; }
   .zivot-badge-kredit { font-size: 10.5px; font-weight: 700; color: var(--ink-soft); border: 1px solid var(--line); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
-  .zivot-typ-filter button[data-typ="kreditka"] { flex: 0 0 auto; padding: 6px 9px; }
+  .zivot-typ-filter button[data-typ="kreditka"], .zivot-typ-filter button[data-typ="sporeni"] { flex: 0 0 auto; padding: 6px 8px; }
   .zivot-panel-inner { padding: 18px 22px 30px; position: relative; display: flex; flex-direction: column; gap: 14px; }
   .zivot-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .zivot-panel-head h2 { margin: 0; font-size: 18px; }
@@ -688,6 +695,7 @@
           <button type="button" data-typ="vydaj">Výdaje</button>
           <button type="button" data-typ="proplatit">Proplatit</button>
           <button type="button" data-typ="kreditka" title="Kreditka">💳</button>
+          <button type="button" data-typ="sporeni" title="Spoření">🐷</button>
         </div>
       </div>
       <div class="notes-list" id="notesList">
@@ -928,9 +936,9 @@
   // ?v=43: číslo za otazníkem nutí prohlížeč stáhnout novou verzi modulu
   // místo staré kopie z mezipaměti (v42 se kvůli tomu kreditka hned neukázala).
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
-  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL } from "./zivot-shared.js?v=44";
+  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL } from "./zivot-shared.js?v=46";
 
-  const APP_VERSION = "44";
+  const APP_VERSION = "46";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -5233,6 +5241,7 @@
       if (zivotFilter.typ === "vydaj" && r.typ !== "vydaj") return false;
       if (zivotFilter.typ === "proplatit" && !r.proplatit) return false;
       if (zivotFilter.typ === "kreditka" && !r.kreditka) return false;
+      if (zivotFilter.typ === "sporeni" && !r.sporeni) return false;
       if (words.length) {
         const hay = normalizeSearchText([...(Array.isArray(r.stitky) ? r.stitky : []), r.popis || ""].join(" "));
         if (!words.every(w => hay.includes(w))) return false;
@@ -5249,13 +5258,22 @@
     return r.typ === "prijem" ? "prijmy" : "vydaje";
   }
 
+  // Spoření (v46): výdaj s příznakem "spoření" (penzijko, zlato, akcie...)
+  // se do výdajů počítá normálně, jen se v grafu zobrazí jinou barvou
+  // (horní díl sloupce Výdaje) a v součtech jako "z toho spoření".
+  // Platí jen pro započítané výdaje - proplatit a kreditka mají přednost.
+  function zivotIsSporeni(r) {
+    return !!r.sporeni && zivotKind(r) === "vydaje";
+  }
+
   function zivotSums(list) {
-    const s = { prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, propCount: 0, kreditVydano: 0, kreditPrijato: 0 };
+    const s = { prijmy: 0, vydaje: 0, sporeni: 0, propVydano: 0, propVraceno: 0, propCount: 0, kreditVydano: 0, kreditPrijato: 0 };
     list.forEach(r => {
       const c = Number(r.castka) || 0;
       const k = zivotKind(r);
       if (k === "propVydano" || k === "propVraceno") s.propCount++;
       s[k] += c;
+      if (zivotIsSporeni(r)) s.sporeni += c;
     });
     return s;
   }
@@ -5269,6 +5287,7 @@
     const sign = r.typ === "prijem" ? 1 : -1;
     const tags = (Array.isArray(r.stitky) ? r.stitky : []).map(t => `<span class="tag-pill">#${escapeHtml(t)}</span>`).join("");
     const badges = (r.proplatit ? `<span class="zivot-badge-prop" title="Proplatit">↺ proplatit</span>` : "")
+      + (r.sporeni && r.typ === "vydaj" ? `<span class="zivot-badge-sporeni" title="Spoření">🐷 spoření</span>` : "")
       + (r.kreditka ? `<span class="zivot-badge-kredit" title="Kreditka${r.proplatit ? "" : " – nepočítá se do příjmů ani výdajů"}">💳 kreditka</span>` : "")
       + (r.priloha ? `<span class="zivot-badge-att" title="Příloha: ${escapeHtml(r.priloha.nazev || "")}">📎</span>` : "");
     const popis = (r.popis || "").split("\n")[0];
@@ -5277,6 +5296,7 @@
         <span class="zivot-row-date">${formatDate(r.datum)}</span>
         <span class="zivot-row-type">${r.typ === "prijem" ? "Příjem" : "Výdaj"}</span>
         <span class="zivot-row-amount">${formatKc(sign * (Number(r.castka) || 0), { sign: true })}</span>
+        <button type="button" class="zivot-row-copy" data-copy="${r.id}" title="Kopírovat (nový záznam s dnešním datem)" aria-label="Kopírovat záznam"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></button>
       </div>
       ${popis ? `<div class="zivot-row-desc">${escapeHtml(popis)}</div>` : ""}
       ${(tags || badges) ? `<div class="zivot-row-tags">${tags}${badges}</div>` : ""}
@@ -5291,7 +5311,7 @@
     return `<div class="zivot-summary">
       <div class="zivot-sum-grid">
         <div class="zivot-sum-item"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><b>${formatKc(s.prijmy)}</b></div>
-        <div class="zivot-sum-item"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><b>${formatKc(s.vydaje)}</b></div>
+        <div class="zivot-sum-item"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><b>${formatKc(s.vydaje)}</b>${s.sporeni ? `<span class="zivot-sum-sub">z toho spoření ${formatKc(s.sporeni)}</span>` : ""}</div>
         <div class="zivot-sum-item"><span class="zivot-sum-label">Rozdíl</span><b>${formatKc(rozdil, { sign: true })}</b></div>
         <div class="zivot-sum-item"><span class="zivot-sum-label">Záznamů</span><b>${list.length}</b></div>
       </div>
@@ -5338,9 +5358,12 @@
     }
     notesList.innerHTML = html;
     notesList.querySelectorAll(".zivot-row").forEach(row => {
-      row.addEventListener("click", () => {
+      row.addEventListener("click", (e) => {
         const rec = zivotRecords.find(x => x.id === row.dataset.id);
-        if (rec) openZivotDialog(rec);
+        if (!rec) return;
+        // Ikonka kopírovat (v45): nový záznam podle tohoto, s dnešním datem.
+        if (e.target.closest(".zivot-row-copy")) openZivotDialog(null, rec);
+        else openZivotDialog(rec);
       });
     });
     renderZivotPanel();
@@ -5372,8 +5395,9 @@
     onCancel: () => closeZivotDialog()
   });
 
-  function openZivotDialog(record) {
+  function openZivotDialog(record, copyFrom) {
     if (record) zivotForm.openEdit(record);
+    else if (copyFrom) zivotForm.openCopy(copyFrom);
     else zivotForm.openNew();
     zivotModal.classList.add("visible");
     zivotModal.querySelector(".zivot-card").scrollTop = 0;
@@ -5398,13 +5422,14 @@
       return /[";]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const num = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace(".", ",");
-    const rows = [["Datum", "Typ", "Částka", "Proplatit", "Kreditka", "Štítky", "Popis", "Příloha"]];
+    const rows = [["Datum", "Typ", "Částka", "Proplatit", "Kreditka", "Spoření", "Štítky", "Popis", "Příloha"]];
     list.forEach(r => rows.push([
       formatDate(r.datum),
       r.typ === "prijem" ? "Příjem" : "Výdaj",
       num(r.typ === "prijem" ? r.castka : -r.castka),
       r.proplatit ? "ano" : "ne",
       r.kreditka ? "ano" : "ne",
+      r.sporeni && r.typ === "vydaj" ? "ano" : "ne",
       (r.stitky || []).join(", "),
       r.popis || "",
       r.priloha ? r.priloha.nazev : ""
@@ -5523,7 +5548,18 @@
       series.forEach((s, j) => {
         const v = m[s.key] || 0;
         const yTop = yFor(Math.max(0, v));
-        svg += `<path d="${zivotBarPath(x0 + j * (barW + gap), yTop, barW, y0 - yTop)}" fill="${s.color}"/>`;
+        const bx = x0 + j * (barW + gap);
+        const part = s.stack ? Math.min(v, m[s.stack.key] || 0) : 0;
+        if (part > 0) {
+          // Sloupec rozdělený na dva díly (v46: Výdaje / z toho spoření),
+          // mezi díly 2px mezera v barvě pozadí.
+          const yMid = yFor(v - part);
+          if (v - part > 0) svg += `<rect x="${bx}" y="${yMid}" width="${barW}" height="${Math.max(0, y0 - yMid)}" fill="${s.color}"/>`;
+          const topH = (v - part > 0 ? yMid - gap : y0) - yTop;
+          svg += `<path d="${zivotBarPath(bx, yTop, barW, Math.max(1, topH))}" fill="${s.stack.color}"/>`;
+        } else {
+          svg += `<path d="${zivotBarPath(bx, yTop, barW, y0 - yTop)}" fill="${s.color}"/>`;
+        }
       });
       if (i % labelStep === 0 || i === n - 1) {
         const [yy, mm] = m.key.split("-");
@@ -5540,7 +5576,7 @@
     // Neviditelné plochy pro hover - celý měsíc, větší než samotné sloupce.
     months.forEach((m, i) => {
       const lines = [`<b>${zivotMonthLabel(m.key)}${m.key > curKey ? " (plán)" : ""}</b>`]
-        .concat(series.map(s => `${s.label}: ${formatKc(m[s.key] || 0)}`))
+        .concat(series.map(s => `${s.label}: ${formatKc(m[s.key] || 0)}` + (s.stack && m[s.stack.key] ? ` (z toho ${s.stack.label.toLowerCase()} ${formatKc(m[s.stack.key])})` : "")))
         .concat(line ? [`${line.label}: ${formatKc(m[line.key] || 0)}`] : []);
       svg += `<rect x="${padL + slot * i}" y="${padT}" width="${slot}" height="${plotH}" fill="transparent" class="zivot-hit" data-tip="${zivotTipAttr(lines)}"/>`;
     });
@@ -5578,7 +5614,7 @@
     const optMonths = zivotMonthsBetween(optMin, optMax).reverse();
     const opt = (sel) => optMonths.map(k => `<option value="${k}" ${k === sel ? "selected" : ""}>${zivotMonthLabel(k)}</option>`).join("");
 
-    const months = zivotMonthsBetween(from, to).map(key => ({ key, prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, kreditVydano: 0, kreditPrijato: 0, zbyva: 0, zustatek: 0 }));
+    const months = zivotMonthsBetween(from, to).map(key => ({ key, prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, kreditVydano: 0, kreditPrijato: 0, sporeni: 0, zbyva: 0, zustatek: 0 }));
     const byKey = new Map(months.map(m => [m.key, m]));
     const inRange = [];
     zivotRecords.forEach(r => {
@@ -5587,6 +5623,7 @@
       inRange.push(r);
       const c = Number(r.castka) || 0;
       m[zivotKind(r)] += c;
+      if (zivotIsSporeni(r)) m.sporeni += c;
     });
     // Zbývá proplatit = průběžný zůstatek od začátku evidence ke konci měsíce.
     let carry = 0;
@@ -5635,7 +5672,7 @@
     const legend = (items) => `<div class="stat-chart-legend">${items.map(it => `<span class="stat-chart-legend-item"><span class="zivot-swatch ${it.round ? "zivot-swatch-round" : ""}" style="background:${it.color}"></span>${it.label}</span>`).join("")}</div>`;
 
     const tableRows = months.slice().reverse().map(m => `<tr>
-      <td>${zivotMonthLabel(m.key)}</td><td>${formatKc(m.prijmy)}</td><td>${formatKc(m.vydaje)}</td><td>${formatKc(m.prijmy - m.vydaje, { sign: true })}</td><td>${formatKc(m.zustatek)}</td>
+      <td>${zivotMonthLabel(m.key)}</td><td>${formatKc(m.prijmy)}</td><td>${formatKc(m.vydaje)}</td><td>${formatKc(m.sporeni)}</td><td>${formatKc(m.prijmy - m.vydaje, { sign: true })}</td><td>${formatKc(m.zustatek)}</td>
       <td>${formatKc(m.propVydano)}</td><td>${formatKc(m.propVraceno)}</td><td>${formatKc(m.zbyva)}</td></tr>`).join("");
 
     zivotPanel.innerHTML = `<div class="zivot-panel-inner">
@@ -5654,7 +5691,7 @@
       </div>
       <div class="zivot-tiles">
         <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><span class="zivot-tile-value">${formatKc(s.prijmy)}</span></div>
-        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><span class="zivot-tile-value">${formatKc(s.vydaje)}</span></div>
+        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><span class="zivot-tile-value">${formatKc(s.vydaje)}</span>${s.sporeni ? `<span class="zivot-tile-sub">z toho spoření ${formatKc(s.sporeni)}</span>` : ""}</div>
         <div class="zivot-tile"><span class="zivot-tile-label">Rozdíl</span><span class="zivot-tile-value">${formatKc(s.prijmy - s.vydaje, { sign: true })}</span></div>
         <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-swatch-round zivot-sw-prop"></span>Zbývá proplatit</span><span class="zivot-tile-value">${formatKc(totalZbyva)}</span><span class="zivot-tile-sub">celkem k dnešku</span></div>
       </div>
@@ -5663,9 +5700,9 @@
         <p class="zivot-chart-sub">Bez položek k proplacení a bez kreditky. Budoucí měsíce (šedé pozadí) jsou plán. Čára ukazuje zůstatek – součet příjmů minus výdajů od začátku evidence ke konci měsíce.</p>
         ${zivotBarChartSvg(months, [
           { key: "prijmy", label: "Příjmy", color: "var(--zivot-prijem)" },
-          { key: "vydaje", label: "Výdaje", color: "var(--zivot-vydaj)" }
+          { key: "vydaje", label: "Výdaje", color: "var(--zivot-vydaj)", stack: { key: "sporeni", label: "Spoření", color: "var(--zivot-sporeni)" } }
         ], { key: "zustatek", label: "Zůstatek", color: "var(--zivot-zustatek)" })}
-        ${legend([{ label: "Příjmy", color: "var(--zivot-prijem)" }, { label: "Výdaje", color: "var(--zivot-vydaj)" }, { label: "Zůstatek", color: "var(--zivot-zustatek)", round: true }])}
+        ${legend([{ label: "Příjmy", color: "var(--zivot-prijem)" }, { label: "Výdaje", color: "var(--zivot-vydaj)" }, { label: "z toho spoření", color: "var(--zivot-sporeni)" }, { label: "Zůstatek", color: "var(--zivot-zustatek)", round: true }])}
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Proplácení</h3>
@@ -5673,8 +5710,8 @@
         ${hasProp ? zivotBarChartSvg(months, [
           { key: "propVydano", label: "Vydáno k proplacení", color: "var(--zivot-vydaj)" },
           { key: "propVraceno", label: "Proplaceno", color: "var(--zivot-prijem)" }
-        ], { key: "zbyva", label: "Zbývá proplatit", color: "var(--zivot-prop)" })
-        + legend([{ label: "Vydáno k proplacení", color: "var(--zivot-vydaj)" }, { label: "Proplaceno", color: "var(--zivot-prijem)" }, { label: "Zbývá proplatit", color: "var(--zivot-prop)", round: true }])
+        ], { key: "zbyva", label: "Zbývá proplatit", color: "var(--ink-soft)" })
+        + legend([{ label: "Vydáno k proplacení", color: "var(--zivot-vydaj)" }, { label: "Proplaceno", color: "var(--zivot-prijem)" }, { label: "Zbývá proplatit", color: "var(--ink-soft)", round: true }])
         : `<div class="empty-state">Zatím žádné položky k proplacení.</div>`}
       </div>
       <div class="stat-chart-card zivot-chart-card">
@@ -5685,7 +5722,7 @@
       <details class="zivot-table-wrap">
         <summary>Tabulka po měsících</summary>
         <div class="zivot-table-scroll"><table class="zivot-table">
-          <thead><tr><th>Měsíc</th><th>Příjmy</th><th>Výdaje</th><th>Rozdíl</th><th>Zůstatek</th><th>Vydáno k proplacení</th><th>Proplaceno</th><th>Zbývá proplatit</th></tr></thead>
+          <thead><tr><th>Měsíc</th><th>Příjmy</th><th>Výdaje</th><th>z toho spoření</th><th>Rozdíl</th><th>Zůstatek</th><th>Vydáno k proplacení</th><th>Proplaceno</th><th>Zbývá proplatit</th></tr></thead>
           <tbody>${tableRows}</tbody>
         </table></div>
       </details>
