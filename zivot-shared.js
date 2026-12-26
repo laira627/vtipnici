@@ -13,6 +13,7 @@
 //     uid, datum (ISO den), typ ("prijem" | "vydaj"), castka (číslo v Kč,
 //     vždy kladné, na 2 desetinná místa), stitky (pole), popis (prostý
 //     text), proplatit (bool), kreditka (bool, od v42; od v44 jen evidenční - nepočítá se),
+//     zdroj (od v51: klíč z ZIVOT_ZDROJE - účet/zdroj peněz; starší záznamy ho nemají),
 //     sporeni (bool, od v46; jen u výdajů - počítá se do výdajů, v grafu jinou barvou), priloha (null nebo {id, nazev, mime,
 //     velikost, casti}), vytvoreno, upraveno
 //   zivotPrilohy/<zaznamId>_<prilohaId>_<poradi>:
@@ -32,6 +33,35 @@ import {
 
 export const ZIVOT_COL = "zivotZaznamy";
 export const ZIVOT_PRILOHY_COL = "zivotPrilohy";
+
+// Zdroj finančních prostředků (v51, 26. 12. 2026, na žádost Iri). Ukládá se
+// klíč (pole `zdroj`), zobrazuje se popisek. Pořadí = pořadí ve výběru.
+// Je to jen informace odkud/kam peníze jdou - na započítávání do součtů
+// nemá vliv (příznaky Kreditka / Spoření / Proplatit zůstávají zvlášť).
+export const ZIVOT_ZDROJE = [
+  { key: "csob", label: "ČSOB" },
+  { key: "airbank", label: "Airbank" },
+  { key: "mbank", label: "mBank" },
+  { key: "kreditka-csob", label: "kreditka ČSOB" },
+  { key: "hotovost", label: "hotovost" },
+  { key: "sporeni", label: "spoření" }
+];
+export function zdrojLabel(key) {
+  const z = ZIVOT_ZDROJE.find(x => x.key === key);
+  return z ? z.label : "neuvedeno";
+}
+// Naposledy použitý zdroj (na každém zařízení zvlášť) se předvolí u nového záznamu.
+const ZDROJ_STORAGE_KEY = "vtipnici-zivot-zdroj";
+function lastZdroj() {
+  try {
+    const k = localStorage.getItem(ZDROJ_STORAGE_KEY);
+    if (ZIVOT_ZDROJE.some(z => z.key === k)) return k;
+  } catch (e) {}
+  return ZIVOT_ZDROJE[0].key;
+}
+function rememberZdroj(key) {
+  try { localStorage.setItem(ZDROJ_STORAGE_KEY, key); } catch (e) {}
+}
 export const PRILOHA_MAX_BYTES = 5 * 1024 * 1024;
 const CHUNK_CHARS = 900000;
 const IMAGE_MAX_PX = 1600;   // účtenky musí zůstat čitelné, proto víc než u poznámek (800 px)
@@ -204,7 +234,7 @@ const FORM_CSS = `
 .zf-title { margin: 0 0 14px; font-size: 18px; font-weight: 700; }
 .zf-field { margin-bottom: 12px; }
 .zf-field > label, .zf-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--ink-soft); }
-.zf input[type=date], .zf input[type=text], .zf textarea {
+.zf input[type=date], .zf input[type=text], .zf textarea, .zf select {
   width: 100%; padding: 11px 12px; border-radius: 10px; border: 1.5px solid var(--line);
   font-size: 16px; background: var(--paper); color: var(--ink); outline: none; font-family: inherit;
 }
@@ -287,6 +317,13 @@ export function createZivotForm(container, opts) {
       <div class="zf-field"><label for="zfCastka${n}">Částka (Kč)</label><input type="text" id="zfCastka${n}" class="zf-castka" inputmode="decimal" autocomplete="off" placeholder="0"></div>
     </div>
     <div class="zf-field">
+      <label for="zfZdroj${n}">Zdroj</label>
+      <select id="zfZdroj${n}" class="zf-zdroj">
+        <option value="">— vyber zdroj —</option>
+        ${ZIVOT_ZDROJE.map(z => `<option value="${z.key}">${escapeHtml(z.label)}</option>`).join("")}
+      </select>
+    </div>
+    <div class="zf-field">
       <label for="zfTag${n}">Štítky</label>
       <div class="zf-tags">
         <div class="zf-chips"></div>
@@ -322,6 +359,7 @@ export function createZivotForm(container, opts) {
   const typeOpts = [...container.querySelectorAll(".zf-type-opt")];
   const typeInputs = [...container.querySelectorAll(".zf-type input")];
   const datumEl = q(".zf-datum");
+  const zdrojEl = q(".zf-zdroj");
   const castkaEl = q(".zf-castka");
   const chipsEl = q(".zf-chips");
   const tagInput = q(".zf-tag-input");
@@ -514,6 +552,8 @@ export function createZivotForm(container, opts) {
     castkaEl.value = record ? String(record.castka).replace(".", ",") : "";
     popisEl.value = record ? (record.popis || "") : "";
     proplatitEl.checked = !!(record && record.proplatit);
+    // Upravovaný záznam bez zdroje (starší než v51) ukáže "— vyber zdroj —".
+    zdrojEl.value = record ? (record.zdroj || "") : lastZdroj();
     kreditkaEl.checked = !!(record && record.kreditka);
     sporeniEl.checked = !!(record && record.sporeni);
     tagInput.value = "";
@@ -534,6 +574,8 @@ export function createZivotForm(container, opts) {
     const castka = parseCastka(castkaEl.value);
     if (!datum) { setStatus("Vyplň datum.", true); datumEl.focus(); return; }
     if (castka == null) { setStatus("Částka musí být kladné číslo, např. 350 nebo 1 234,50.", true); castkaEl.focus(); return; }
+    const zdroj = zdrojEl.value;
+    if (!zdroj) { setStatus("Vyber zdroj (ČSOB, Airbank…).", true); zdrojEl.focus(); return; }
     busy = true;
     saveBtn.disabled = true;
     setStatus("Ukládám…");
@@ -554,7 +596,7 @@ export function createZivotForm(container, opts) {
         priloha = { id: pid, nazev: pendingFile.nazev, mime: pendingFile.mime, velikost: pendingFile.velikost, casti: parts.length };
       }
       const data = {
-        uid, datum, typ: getType(), castka, stitky: tags.slice(),
+        uid, datum, typ: getType(), castka, zdroj, stitky: tags.slice(),
         popis: popisEl.value.trim(), proplatit: proplatitEl.checked, kreditka: kreditkaEl.checked,
         sporeni: getType() === "vydaj" && sporeniEl.checked, priloha,
         upraveno: serverTimestamp()
@@ -564,6 +606,7 @@ export function createZivotForm(container, opts) {
       if (oldPriloha && (!priloha || priloha.id !== oldPriloha.id)) {
         chunkIds(id, oldPriloha).forEach(cid => batch.delete(doc(db, ZIVOT_PRILOHY_COL, cid)));
       }
+      rememberZdroj(zdroj);
       const r = await commitWithTimeout(batch);
       busy = false;
       saveBtn.disabled = false;
@@ -611,6 +654,7 @@ export function createZivotForm(container, opts) {
       castkaEl.value = record.castka != null ? String(record.castka).replace(".", ",") : "";
       popisEl.value = record.popis || "";
       proplatitEl.checked = !!record.proplatit;
+      zdrojEl.value = record.zdroj || lastZdroj();
       kreditkaEl.checked = !!record.kreditka;
       sporeniEl.checked = !!record.sporeni;
       tags = Array.isArray(record.stitky) ? [...record.stitky] : [];

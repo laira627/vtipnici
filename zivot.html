@@ -166,7 +166,7 @@
   // ?v=43: číslo za otazníkem nutí prohlížeč stáhnout novou verzi modulu
   // místo staré kopie z mezipaměti (v42 se kvůli tomu kreditka hned neukázala).
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v index.html.
-  import { createZivotForm, knownTagsFromRecords, formatKc, escapeHtml, ZIVOT_COL } from "./zivot-shared.js?v=46";
+  import { createZivotForm, knownTagsFromRecords, formatKc, escapeHtml, zdrojLabel, ZIVOT_COL } from "./zivot-shared.js?v=51";
 
   const app = initializeApp(firebaseConfig);
   const auth = getAuth(app);
@@ -232,7 +232,7 @@
       const desc = [(r.stitky || []).map(t => "#" + t).join(" "), (r.popis || "").split("\n")[0]].filter(Boolean).join(" · ");
       return `<div class="recent-row ${r.typ === "prijem" ? "prijem" : ""} ${r.proplatit ? "prop" : ""}" data-id="${r.id}">
         <div class="recent-main">
-          <div class="recent-date">${formatDate(r.datum)}${r.proplatit ? " · ↺ proplatit" : ""}${r.kreditka ? " · 💳" : ""}${r.sporeni && r.typ === "vydaj" ? " · 🐷" : ""}${r.priloha ? " · 📎" : ""}</div>
+          <div class="recent-date">${formatDate(r.datum)}${r.zdroj ? " · " + escapeHtml(zdrojLabel(r.zdroj)) : ""}${r.proplatit ? " · ↺ proplatit" : ""}${r.kreditka ? " · 💳" : ""}${r.sporeni && r.typ === "vydaj" ? " · 🐷" : ""}${r.priloha ? " · 📎" : ""}</div>
           <div class="recent-desc">${escapeHtml(desc || (r.typ === "prijem" ? "Příjem" : "Výdaj"))}</div>
         </div>
         <div class="recent-amount">${formatKc(sign * (Number(r.castka) || 0), { sign: true })}</div>
