@@ -536,6 +536,7 @@
   .zivot-month-head span:first-child { white-space: nowrap; }
   .zivot-month-head span:last-child { text-align: right; }
   .zivot-zdroj-table td:first-child { font-weight: 700; }
+  .zivot-zdroj-table tfoot td { font-weight: 800; border-top: 2px solid var(--ink-soft); border-bottom: none; }
   .zivot-typ-filter button { flex: 1; font-size: 12.5px; font-weight: 600; padding: 6px 4px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--paper); color: var(--ink-soft); cursor: pointer; }
   .zivot-typ-filter button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
   .zivot-summary { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
@@ -946,7 +947,7 @@
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
   import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL, ZIVOT_ZDROJE, zdrojLabel } from "./zivot-shared.js?v=51";
 
-  const APP_VERSION = "53";
+  const APP_VERSION = "55";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -5910,10 +5911,14 @@
     const zdrojRowsData = ZIVOT_ZDROJE.map(z => ({ label: z.label, list: inRange.filter(r => r.zdroj === z.key) }));
     const bezZdroje = inRange.filter(r => !r.zdroj || !ZIVOT_ZDROJE.some(z => z.key === r.zdroj));
     if (bezZdroje.length) zdrojRowsData.push({ label: "neuvedeno", list: bezZdroje });
+    let zdrojSumPr = 0, zdrojSumVy = 0, zdrojSumN = 0; // v55: součtový řádek
     const zdrojTableRows = zdrojRowsData.filter(z => z.list.length).map(z => {
-      const zs = zivotSums(z.list);
-      const mimo = zs.kreditVydano + zs.kreditPrijato; // v53: mimo součty je už jen kreditka
-      return `<tr><td>${escapeHtml(z.label)}</td><td>${formatKc(zs.prijmy)}</td><td>${formatKc(zs.vydaje)}</td><td>${formatKc(zs.prijmy - zs.vydaje, { sign: true })}</td><td>${mimo ? formatKc(mimo) : "–"}</td><td>${z.list.length}</td></tr>`;
+      // v54: tabulka zdrojů sčítá VŠECHNY záznamy podle typu (i kreditku
+      // a proplácení) - ukazuje skutečný pohyb peněz na každém zdroji.
+      let pr = 0, vy = 0;
+      z.list.forEach(r => { const c = Number(r.castka) || 0; if (r.typ === "prijem") pr += c; else vy += c; });
+      zdrojSumPr += pr; zdrojSumVy += vy; zdrojSumN += z.list.length;
+      return `<tr><td>${escapeHtml(z.label)}</td><td>${formatKc(pr)}</td><td>${formatKc(vy)}</td><td>${formatKc(pr - vy, { sign: true })}</td><td>${z.list.length}</td></tr>`;
     }).join("");
 
     // Výdaje podle štítků (bez proplácení). Záznam s více štítky se počítá u každého z nich.
@@ -5992,10 +5997,11 @@
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Podle zdrojů</h3>
-        <p class="zivot-chart-sub">Za zvolené období. Příjmy a výdaje včetně proplácení, bez kreditky – ta je ve sloupci „Mimo součty“.</p>
+        <p class="zivot-chart-sub">Za zvolené období. Všechny záznamy včetně kreditky a proplácení – skutečný pohyb peněz na každém zdroji.</p>
         ${zdrojTableRows ? `<div class="zivot-table-scroll"><table class="zivot-table zivot-zdroj-table">
-          <thead><tr><th>Zdroj</th><th>Příjmy</th><th>Výdaje</th><th>Rozdíl</th><th>Mimo součty</th><th>Záznamů</th></tr></thead>
+          <thead><tr><th>Zdroj</th><th>Příjmy</th><th>Výdaje</th><th>Rozdíl</th><th>Záznamů</th></tr></thead>
           <tbody>${zdrojTableRows}</tbody>
+          <tfoot><tr><td>Celkem</td><td>${formatKc(zdrojSumPr)}</td><td>${formatKc(zdrojSumVy)}</td><td>${formatKc(zdrojSumPr - zdrojSumVy, { sign: true })}</td><td>${zdrojSumN}</td></tr></tfoot>
         </table></div>` : `<div class="empty-state">V tomto období nejsou žádné záznamy.</div>`}
       </div>
       <details class="zivot-table-wrap">
