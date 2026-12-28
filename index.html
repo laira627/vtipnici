@@ -946,7 +946,7 @@
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
   import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL, ZIVOT_ZDROJE, zdrojLabel } from "./zivot-shared.js?v=51";
 
-  const APP_VERSION = "51";
+  const APP_VERSION = "52";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -5477,13 +5477,17 @@
   }
 
   function zivotSums(list) {
-    const s = { prijmy: 0, vydaje: 0, sporeni: 0, propVydano: 0, propVraceno: 0, propCount: 0, kreditVydano: 0, kreditPrijato: 0 };
+    // kartaVydano/kartaPrijato (v52): řádek kreditky v souhrnu počítá VŠECHNY
+    // záznamy s příznakem kreditka, i ty s "proplatit" (bance se splácet musí
+    // stejně). Do příjmů/výdajů se dál nepočítají (zivotKind se nemění).
+    const s = { prijmy: 0, vydaje: 0, sporeni: 0, propVydano: 0, propVraceno: 0, propCount: 0, kreditVydano: 0, kreditPrijato: 0, kartaVydano: 0, kartaPrijato: 0 };
     list.forEach(r => {
       const c = Number(r.castka) || 0;
       const k = zivotKind(r);
       if (k === "propVydano" || k === "propVraceno") s.propCount++;
       s[k] += c;
       if (zivotIsSporeni(r)) s.sporeni += c;
+      if (r.kreditka) { if (r.typ === "vydaj") s.kartaVydano += c; else s.kartaPrijato += c; }
     });
     return s;
   }
@@ -5518,7 +5522,7 @@
   function zivotSummaryHtml(list) {
     const s = zivotSums(list);
     const rozdil = s.prijmy - s.vydaje;
-    const kreditHtml = (s.kreditVydano || s.kreditPrijato) ? `<div class="zivot-sum-prop">💳 Kreditka (nepočítá se): utraceno ${formatKc(s.kreditVydano)} · splaceno ${formatKc(s.kreditPrijato)} · <b>zbývá splatit ${formatKc(s.kreditVydano - s.kreditPrijato)}</b></div>` : "";
+    const kreditHtml = (s.kartaVydano || s.kartaPrijato) ? `<div class="zivot-sum-prop">💳 Kreditka (nepočítá se): utraceno ${formatKc(s.kartaVydano)} · splaceno ${formatKc(s.kartaPrijato)} · <b>zbývá splatit ${formatKc(s.kartaVydano - s.kartaPrijato)}</b></div>` : "";
     const propHtml = s.propCount ? `<div class="zivot-sum-prop">↺ K proplacení: vydáno ${formatKc(s.propVydano)} · vráceno ${formatKc(s.propVraceno)} · <b>zbývá ${formatKc(s.propVydano - s.propVraceno)}</b></div>` : "";
     return `<div class="zivot-summary">
       <div class="zivot-sum-grid">
