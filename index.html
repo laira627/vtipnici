@@ -532,6 +532,21 @@
   .zivot-filter-clear.visible { display: inline-block; }
   .zivot-typ-filter { display: flex; gap: 4px; margin-top: 8px; }
   .zivot-zdroj-filter { margin-top: 8px; padding: 6px 8px; font-size: 13px; }
+  .zivot-active-filter:empty { display: none; }
+  .zivot-active-filter { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--accent-dark); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; padding: 5px 6px 5px 10px; }
+  .zivot-active-filter span { flex: 1; min-width: 0; }
+  .zivot-active-filter button { background: transparent; border: none; cursor: pointer; color: inherit; font-size: 14px; padding: 2px 6px; }
+  .zivot-sum-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+  .zivot-sum-tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 9px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .zivot-sum-tile b { font-size: 13.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .zivot-sum-info { margin-bottom: 6px; gap: 6px; }
+  .zivot-sum-info .zivot-sum-prop { margin: 0; padding: 0; border: none; }
+  .zivot-sum-info .zivot-sum-prop + .zivot-sum-prop { padding-top: 6px; border-top: 1px solid var(--line); }
+  .zivot-sum-count { font-size: 11.5px; color: var(--ink-soft); text-align: right; margin-bottom: 4px; }
+  .zivot-tile.zivot-tile-alert { border-color: #e0a733; background: rgba(224,167,51,0.16); }
+  .zivot-tile.zivot-tile-alert .zivot-tile-value { color: var(--ink); }
+  .zivot-click-row { cursor: pointer; }
+  .zivot-click-row:hover td { background: var(--accent-soft); }
   .zivot-row-zdroj { font-size: 10.5px; font-weight: 700; color: var(--accent-dark); border: 1px solid var(--accent); padding: 1px 7px; border-radius: 6px; white-space: nowrap; }
   .zivot-month-head span:first-child { white-space: nowrap; }
   .zivot-month-head span:last-child { text-align: right; }
@@ -705,6 +720,7 @@
           <button type="button" data-typ="sporeni" title="Spoření">🐷</button>
         </div>
         <select id="zivotZdrojFilter" class="zivot-zdroj-filter" aria-label="Filtr podle zdroje"></select>
+        <div id="zivotActiveFilter" class="zivot-active-filter"></div>
       </div>
       <div class="notes-list" id="notesList">
         <div class="empty-state">Načítám…</div>
@@ -947,7 +963,7 @@
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
   import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL, ZIVOT_ZDROJE, zdrojLabel } from "./zivot-shared.js?v=51";
 
-  const APP_VERSION = "55";
+  const APP_VERSION = "57";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -1044,6 +1060,7 @@
   const zivotDatesClearBtn = document.getElementById("zivotDatesClear");
   const zivotTypFilter = document.getElementById("zivotTypFilter");
   const zivotZdrojFilter = document.getElementById("zivotZdrojFilter");
+  const zivotActiveFilter = document.getElementById("zivotActiveFilter");
   const zivotCsvBtn = document.getElementById("zivotCsvBtn");
   const zivotPanel = document.getElementById("zivotPanel");
   const zivotModal = document.getElementById("zivotModal");
@@ -1135,7 +1152,9 @@
   let zivotLoaded = false;
   let zivotError = null;
   let unsubZivot = null;
-  const zivotFilter = { from: "", to: "", typ: "vse", zdroj: "" };
+  // v56: stitky = { keys: [...] | "-" (bez štítku), label } z grafu štítků,
+  // jenZapocitane = jen výdaje započtené v grafech (bez proplácení a kreditky).
+  const zivotFilter = { from: "", to: "", typ: "vse", zdroj: "", stitky: null, jenZapocitane: false };
   let zivotChartRange = null; // { from: "YYYY-MM", to: "YYYY-MM" }
   const NOTES_SEARCH_PLACEHOLDER = searchInput.placeholder;
   let zivotPanelLastHtml = "";
@@ -5453,6 +5472,12 @@
       if (zivotFilter.typ === "sporeni" && !r.sporeni) return false;
       // v51: filtr zdroje ("-" = záznamy bez zdroje, starší než v51)
       if (zivotFilter.zdroj && (zivotFilter.zdroj === "-" ? !!r.zdroj : r.zdroj !== zivotFilter.zdroj)) return false;
+      // v56: filtr ze štítku v grafu "Výdaje podle štítků"
+      if (zivotFilter.jenZapocitane && zivotKind(r) !== "vydaje") return false;
+      if (zivotFilter.stitky) {
+        const keys = (Array.isArray(r.stitky) ? r.stitky : []).map(normalizeTagKey);
+        if (zivotFilter.stitky.keys === "-" ? keys.length > 0 : !keys.some(k => zivotFilter.stitky.keys.includes(k))) return false;
+      }
       if (words.length) {
         const hay = normalizeSearchText([...(Array.isArray(r.stitky) ? r.stitky : []), r.popis || ""].join(" "));
         if (!words.every(w => hay.includes(w))) return false;
@@ -5533,18 +5558,17 @@
   function zivotSummaryHtml(list) {
     const s = zivotSums(list);
     const rozdil = s.prijmy - s.vydaje;
-    const kreditHtml = (s.kartaVydano || s.kartaPrijato) ? `<div class="zivot-sum-prop">💳 Kreditka (nepočítá se): utraceno ${formatKc(s.kartaVydano)} · splaceno ${formatKc(s.kartaPrijato)} · <b>zbývá splatit ${formatKc(s.kartaVydano - s.kartaPrijato)}</b></div>` : "";
-    const propHtml = s.propCount ? `<div class="zivot-sum-prop">↺ K proplacení: vydáno ${formatKc(s.propVydano)} · vráceno ${formatKc(s.propVraceno)} · <b>zbývá ${formatKc(s.propVydano - s.propVraceno)}</b></div>` : "";
-    return `<div class="zivot-summary">
-      <div class="zivot-sum-grid">
-        <div class="zivot-sum-item"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><b>${formatKc(s.prijmy)}</b></div>
-        <div class="zivot-sum-item"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><b>${formatKc(s.vydaje)}</b>${s.sporeni ? `<span class="zivot-sum-sub">z toho spoření ${formatKc(s.sporeni)}</span>` : ""}</div>
-        <div class="zivot-sum-item"><span class="zivot-sum-label">Rozdíl</span><b>${formatKc(rozdil, { sign: true })}</b></div>
-        <div class="zivot-sum-item"><span class="zivot-sum-label">Záznamů</span><b>${list.length}</b></div>
+    const kreditHtml = (s.kartaVydano || s.kartaPrijato) ? `<div class="zivot-sum-prop">💳 <b>Kreditka</b> (nepočítá se): utraceno ${formatKc(s.kartaVydano)} · splaceno ${formatKc(s.kartaPrijato)} · <b>zbývá splatit ${formatKc(s.kartaVydano - s.kartaPrijato)}</b></div>` : "";
+    const propHtml = s.propCount ? `<div class="zivot-sum-prop">↺ <b>K proplacení</b>: vydáno ${formatKc(s.propVydano)} · vráceno ${formatKc(s.propVraceno)} · <b>zbývá ${formatKc(s.propVydano - s.propVraceno)}</b></div>` : "";
+    // v56: Příjmy / Výdaje / Rozdíl jako samostatné dlaždice, proplácení a
+    // kreditka v jedné společné dlaždici pod nimi.
+    return `<div class="zivot-sum-tiles">
+        <div class="zivot-sum-tile"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><b>${formatKc(s.prijmy)}</b></div>
+        <div class="zivot-sum-tile"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><b>${formatKc(s.vydaje)}</b>${s.sporeni ? `<span class="zivot-sum-sub">z toho spoření ${formatKc(s.sporeni)}</span>` : ""}</div>
+        <div class="zivot-sum-tile"><span class="zivot-sum-label">Rozdíl</span><b>${formatKc(rozdil, { sign: true })}</b></div>
       </div>
-      ${propHtml}
-      ${kreditHtml}
-    </div>`;
+      ${(propHtml || kreditHtml) ? `<div class="zivot-sum-tile zivot-sum-info">${propHtml}${kreditHtml}</div>` : ""}
+      <div class="zivot-sum-count">${list.length} ${list.length === 1 ? "záznam" : (list.length >= 2 && list.length <= 4) ? "záznamy" : "záznamů"}</div>`;
   }
 
   function renderZivotView() {
@@ -5558,6 +5582,9 @@
     const zdrojOpts = `<option value="">Zdroj: vše</option>` + ZIVOT_ZDROJE.map(z => `<option value="${z.key}">Zdroj: ${escapeHtml(z.label)}</option>`).join("") + (hasNoZdroj || zivotFilter.zdroj === "-" ? `<option value="-">Zdroj: neuvedeno</option>` : "");
     if (zivotZdrojFilter.innerHTML !== zdrojOpts) zivotZdrojFilter.innerHTML = zdrojOpts;
     zivotZdrojFilter.value = zivotFilter.zdroj;
+    zivotActiveFilter.innerHTML = zivotFilter.stitky
+      ? `<span>📊 Štítek: <b>${escapeHtml(zivotFilter.stitky.label)}</b>${zivotFilter.jenZapocitane ? " · jen započtené výdaje" : ""}</span><button type="button" id="zivotActiveFilterClear" title="Zrušit filtr štítku" aria-label="Zrušit filtr štítku">✕</button>`
+      : "";
     if (!zivotLoaded) {
       notesList.innerHTML = `<div class="empty-state">Načítám…</div>`;
       return;
@@ -5590,7 +5617,7 @@
       flush();
     }
     // v48: stejný obsah se nepřekresluje (zachová posun seznamu).
-    if (html === zivotListLastHtml && notesList.firstElementChild && notesList.firstElementChild.classList.contains("zivot-summary")) { renderZivotPanel(); return; }
+    if (html === zivotListLastHtml && notesList.firstElementChild && notesList.firstElementChild.classList.contains("zivot-sum-tiles")) { renderZivotPanel(); return; }
     notesList.innerHTML = html;
     zivotListLastHtml = html;
     notesList.querySelectorAll(".zivot-row").forEach(row => {
@@ -5611,6 +5638,30 @@
   // Na Androidu pole data vymazat nejde (stejně jako u termínu, v38) - proto ✕.
   zivotDatesClearBtn.addEventListener("click", () => { zivotFilter.from = ""; zivotFilter.to = ""; renderNotes(); });
   zivotZdrojFilter.addEventListener("change", () => { zivotFilter.zdroj = zivotZdrojFilter.value; renderNotes(); });
+  zivotActiveFilter.addEventListener("click", (e) => {
+    if (!e.target.closest("#zivotActiveFilterClear")) return;
+    zivotFilter.stitky = null;
+    zivotFilter.jenZapocitane = false;
+    renderNotes();
+  });
+
+  // v56: klik v grafu štítků / v tabulce zdrojů vyfiltruje seznam vlevo
+  // na zobrazené období a daný štítek / zdroj.
+  function zivotRangeDates() {
+    let { from, to } = zivotChartRange || zivotPresetRange("12m");
+    if (from > to) [from, to] = [to, from];
+    const [ty, tm] = to.split("-").map(Number);
+    const lastDay = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+    return { from: `${from}-01`, to: `${to}-${String(lastDay).padStart(2, "0")}` };
+  }
+  function zivotApplyPanelFilter(changes) {
+    const d = zivotRangeDates();
+    Object.assign(zivotFilter, { from: d.from, to: d.to, typ: "vse", zdroj: "", stitky: null, jenZapocitane: false }, changes);
+    searchInput.value = "";
+    updateSearchClearBtn();
+    renderNotes();
+    notesList.scrollTop = 0;
+  }
   zivotTypFilter.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-typ]");
     if (!b) return;
@@ -5856,7 +5907,9 @@
       svg += `<text x="${labelW + w + 8}" y="${y + rowH / 2 + 4}" font-size="12.5" fill="var(--ink-soft)">${formatKc(r.value)}</text>`;
       const tip = [`<b>${escapeHtml(r.label)}</b>`, `${formatKc(r.value)} (${r.count} ${r.count === 1 ? "záznam" : r.count < 5 ? "záznamy" : "záznamů"})`];
       if (sp > 0) tip.push(`z toho spoření ${formatKc(sp)}`);
-      svg += `<rect x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent" class="zivot-hit" data-tip="${zivotTipAttr(tip)}"/>`;
+      // v56: klik vyfiltruje seznam vlevo (data-tagkeys = klíče štítků, "-" = bez štítku)
+      const tagKeys = r.keys === "-" ? "-" : (r.keys || [r.key]).join("|");
+      svg += `<rect x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent" class="zivot-hit zivot-tag-hit" style="cursor:pointer" data-tagkeys="${escapeHtml(tagKeys)}" data-taglabel="${escapeHtml(r.label)}" data-tip="${zivotTipAttr(tip)}"/>`;
     });
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Výdaje podle štítků">${svg}</svg>`;
   }
@@ -5907,10 +5960,26 @@
     const todayIso = localTodayStr();
     const totalZbyva = zivotRecords.reduce((a, r) => a + (r.proplatit && (r.datum || "") <= todayIso ? (r.typ === "vydaj" ? 1 : -1) * (Number(r.castka) || 0) : 0), 0);
     const s = zivotSums(inRange);
+    // v56: dlaždice nad grafem bez proplácení (stejně jako graf)
+    const tilePrijmy = s.prijmy - s.propVPrijmech;
+    const tileVydaje = s.vydaje - s.propVeVydajich;
+    // v57: budoucí (plánované) záznamy se v dlaždicích, grafu, štítcích a
+    // tabulce po měsících počítají (podle zvoleného období); v dlaždici je
+    // vidět, kolik z toho je plán. Do "Skutečnost podle zdrojů" nejdou.
+    const todayIsoTiles = localTodayStr();
+    let planPrijmy = 0, planVydaje = 0;
+    inRange.forEach(r => {
+      if ((r.datum || "") <= todayIsoTiles) return;
+      const k = zivotKind(r);
+      if (k === "prijmy") planPrijmy += Number(r.castka) || 0;
+      else if (k === "vydaje") planVydaje += Number(r.castka) || 0;
+    });
     // v51: přehled podle zdrojů za zvolené období (stejná pravidla započítání).
-    const zdrojRowsData = ZIVOT_ZDROJE.map(z => ({ label: z.label, list: inRange.filter(r => r.zdroj === z.key) }));
-    const bezZdroje = inRange.filter(r => !r.zdroj || !ZIVOT_ZDROJE.some(z => z.key === r.zdroj));
-    if (bezZdroje.length) zdrojRowsData.push({ label: "neuvedeno", list: bezZdroje });
+    // v57: "Skutečnost podle zdrojů" - jen záznamy do dneška (bez plánovaných).
+    const inRangeReal = inRange.filter(r => (r.datum || "") <= todayIsoTiles);
+    const zdrojRowsData = ZIVOT_ZDROJE.map(z => ({ key: z.key, label: z.label, list: inRangeReal.filter(r => r.zdroj === z.key) }));
+    const bezZdroje = inRangeReal.filter(r => !r.zdroj || !ZIVOT_ZDROJE.some(z => z.key === r.zdroj));
+    if (bezZdroje.length) zdrojRowsData.push({ key: "-", label: "neuvedeno", list: bezZdroje });
     let zdrojSumPr = 0, zdrojSumVy = 0, zdrojSumN = 0; // v55: součtový řádek
     const zdrojTableRows = zdrojRowsData.filter(z => z.list.length).map(z => {
       // v54: tabulka zdrojů sčítá VŠECHNY záznamy podle typu (i kreditku
@@ -5918,7 +5987,7 @@
       let pr = 0, vy = 0;
       z.list.forEach(r => { const c = Number(r.castka) || 0; if (r.typ === "prijem") pr += c; else vy += c; });
       zdrojSumPr += pr; zdrojSumVy += vy; zdrojSumN += z.list.length;
-      return `<tr><td>${escapeHtml(z.label)}</td><td>${formatKc(pr)}</td><td>${formatKc(vy)}</td><td>${formatKc(pr - vy, { sign: true })}</td><td>${z.list.length}</td></tr>`;
+      return `<tr class="zivot-click-row" data-zdroj="${z.key}" title="Zobrazit záznamy vlevo"><td>${escapeHtml(z.label)}</td><td>${formatKc(pr)}</td><td>${formatKc(vy)}</td><td>${formatKc(pr - vy, { sign: true })}</td><td>${z.list.length}</td></tr>`;
     }).join("");
 
     // Výdaje podle štítků (bez proplácení). Záznam s více štítky se počítá u každého z nich.
@@ -5931,7 +6000,7 @@
       if (!ts) { noTag.value += c; noTag.count++; noTag.sporeni += sp; return; }
       ts.forEach(t => {
         const key = normalizeTagKey(t);
-        const e = tagMap.get(key) || { label: t, value: 0, count: 0, sporeni: 0 };
+        const e = tagMap.get(key) || { key, label: t, value: 0, count: 0, sporeni: 0 };
         e.value += c; e.count++; e.sporeni += sp;
         tagMap.set(key, e);
       });
@@ -5940,9 +6009,9 @@
     if (tagRows.length > 10) {
       const rest = tagRows.slice(10);
       tagRows = tagRows.slice(0, 10);
-      tagRows.push({ label: `Ostatní (${rest.length})`, value: rest.reduce((a, r) => a + r.value, 0), count: rest.reduce((a, r) => a + r.count, 0), sporeni: rest.reduce((a, r) => a + r.sporeni, 0), muted: true });
+      tagRows.push({ label: `Ostatní (${rest.length})`, value: rest.reduce((a, r) => a + r.value, 0), count: rest.reduce((a, r) => a + r.count, 0), sporeni: rest.reduce((a, r) => a + r.sporeni, 0), muted: true, keys: rest.map(r => r.key) });
     }
-    if (noTag.count) tagRows.push({ label: "Bez štítku", value: noTag.value, count: noTag.count, sporeni: noTag.sporeni, muted: true });
+    if (noTag.count) tagRows.push({ label: "Bez štítku", value: noTag.value, count: noTag.count, sporeni: noTag.sporeni, muted: true, keys: "-" });
 
     const hasProp = months.some(m => m.propVydano || m.propVraceno) || Math.abs(totalZbyva) > 0.004;
     const legend = (items) => `<div class="stat-chart-legend">${items.map(it => `<span class="stat-chart-legend-item"><span class="zivot-swatch ${it.round ? "zivot-swatch-round" : ""}" style="background:${it.color}"></span>${it.label}</span>`).join("")}</div>`;
@@ -5966,10 +6035,10 @@
         </div>
       </div>
       <div class="zivot-tiles">
-        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><span class="zivot-tile-value">${formatKc(s.prijmy)}</span>${s.propVPrijmech ? `<span class="zivot-tile-sub">vč. proplácení ${formatKc(s.propVPrijmech)}</span>` : ""}</div>
-        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><span class="zivot-tile-value">${formatKc(s.vydaje)}</span>${s.propVeVydajich ? `<span class="zivot-tile-sub">vč. proplácení ${formatKc(s.propVeVydajich)}</span>` : ""}${s.sporeni ? `<span class="zivot-tile-sub">z toho spoření ${formatKc(s.sporeni)}</span>` : ""}</div>
-        <div class="zivot-tile"><span class="zivot-tile-label">Rozdíl</span><span class="zivot-tile-value">${formatKc(s.prijmy - s.vydaje, { sign: true })}</span></div>
-        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-swatch-round zivot-sw-prop"></span>Zbývá proplatit</span><span class="zivot-tile-value">${formatKc(totalZbyva)}</span><span class="zivot-tile-sub">celkem k dnešku</span></div>
+        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><span class="zivot-tile-value">${formatKc(tilePrijmy)}</span>${planPrijmy ? `<span class="zivot-tile-sub">z toho plán ${formatKc(planPrijmy)}</span>` : ""}</div>
+        <div class="zivot-tile"><span class="zivot-tile-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><span class="zivot-tile-value">${formatKc(tileVydaje)}</span>${planVydaje ? `<span class="zivot-tile-sub">z toho plán ${formatKc(planVydaje)}</span>` : ""}${s.sporeni ? `<span class="zivot-tile-sub">z toho spoření ${formatKc(s.sporeni)}</span>` : ""}</div>
+        <div class="zivot-tile"><span class="zivot-tile-label">Rozdíl</span><span class="zivot-tile-value">${formatKc(tilePrijmy - tileVydaje, { sign: true })}</span></div>
+        <div class="zivot-tile ${totalZbyva > 0.004 ? "zivot-tile-alert" : ""}"><span class="zivot-tile-label"><span class="zivot-swatch zivot-swatch-round zivot-sw-prop"></span>Zbývá proplatit</span><span class="zivot-tile-value">${formatKc(totalZbyva)}</span><span class="zivot-tile-sub">celkem k dnešku</span></div>
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Příjmy a výdaje po měsících</h3>
@@ -5981,27 +6050,17 @@
         ${legend([{ label: "Příjmy", color: "var(--zivot-prijem)" }, { label: "Výdaje", color: "var(--zivot-vydaj)" }, { label: "z toho spoření", color: "var(--zivot-sporeni)" }, { label: "Zůstatek", color: "var(--zivot-zustatek)", round: true }])}
       </div>
       <div class="stat-chart-card zivot-chart-card">
-        <h3>Proplácení</h3>
-        <p class="zivot-chart-sub">Výdaje a příjmy s příznakem „proplatit“. Čára ukazuje, kolik zbývá proplatit celkem ke konci měsíce.</p>
-        ${hasProp ? zivotBarChartSvg(months, [
-          { key: "propVydano", label: "Vydáno k proplacení", color: "var(--zivot-vydaj)" },
-          { key: "propVraceno", label: "Proplaceno", color: "var(--zivot-prijem)" }
-        ], { key: "zbyva", label: "Zbývá proplatit", color: "var(--ink-soft)" })
-        + legend([{ label: "Vydáno k proplacení", color: "var(--zivot-vydaj)" }, { label: "Proplaceno", color: "var(--zivot-prijem)" }, { label: "Zbývá proplatit", color: "var(--ink-soft)", round: true }])
-        : `<div class="empty-state">Zatím žádné položky k proplacení.</div>`}
-      </div>
-      <div class="stat-chart-card zivot-chart-card">
         <h3>Výdaje podle štítků</h3>
-        <p class="zivot-chart-sub">Za zvolené období, bez proplácení a kreditky. Záznam s více štítky se počítá u každého z nich.</p>
+        <p class="zivot-chart-sub">Za zvolené období, bez proplácení a kreditky. Záznam s více štítky se počítá u každého z nich. Klikem na štítek se jeho výdaje zobrazí vlevo.</p>
         ${tagRows.length ? zivotTagChartSvg(tagRows) + (tagRows.some(r => r.sporeni > 0) ? legend([{ label: "Výdaje", color: "var(--zivot-vydaj)" }, { label: "z toho spoření", color: "var(--zivot-sporeni)" }]) : "") : `<div class="empty-state">V tomto období nejsou žádné výdaje.</div>`}
       </div>
       <div class="stat-chart-card zivot-chart-card">
-        <h3>Podle zdrojů</h3>
-        <p class="zivot-chart-sub">Za zvolené období. Všechny záznamy včetně kreditky a proplácení – skutečný pohyb peněz na každém zdroji.</p>
+        <h3>Skutečnost podle zdrojů</h3>
+        <p class="zivot-chart-sub">Za zvolené období, jen do dneška (bez plánovaných záznamů). Všechny záznamy včetně kreditky a proplácení – skutečný pohyb peněz na každém zdroji. Klikem na řádek se záznamy zobrazí vlevo.</p>
         ${zdrojTableRows ? `<div class="zivot-table-scroll"><table class="zivot-table zivot-zdroj-table">
           <thead><tr><th>Zdroj</th><th>Příjmy</th><th>Výdaje</th><th>Rozdíl</th><th>Záznamů</th></tr></thead>
           <tbody>${zdrojTableRows}</tbody>
-          <tfoot><tr><td>Celkem</td><td>${formatKc(zdrojSumPr)}</td><td>${formatKc(zdrojSumVy)}</td><td>${formatKc(zdrojSumPr - zdrojSumVy, { sign: true })}</td><td>${zdrojSumN}</td></tr></tfoot>
+          <tfoot><tr class="zivot-click-row" data-zdroj="" title="Zobrazit záznamy vlevo"><td>Celkem</td><td>${formatKc(zdrojSumPr)}</td><td>${formatKc(zdrojSumVy)}</td><td>${formatKc(zdrojSumPr - zdrojSumVy, { sign: true })}</td><td>${zdrojSumN}</td></tr></tfoot>
         </table></div>` : `<div class="empty-state">V tomto období nejsou žádné záznamy.</div>`}
       </div>
       <details class="zivot-table-wrap">
@@ -6035,6 +6094,20 @@
     }
   });
   zivotPanel.addEventListener("click", (e) => {
+    const tagHit = e.target.closest(".zivot-tag-hit");
+    if (tagHit) {
+      const k = tagHit.dataset.tagkeys;
+      zivotApplyPanelFilter({ stitky: { keys: k === "-" ? "-" : k.split("|"), label: tagHit.dataset.taglabel }, jenZapocitane: true });
+      return;
+    }
+    const zRow = e.target.closest(".zivot-click-row");
+    if (zRow) {
+      // v57: tabulka je jen do dneška - seznam vlevo stejně (konec období nejvýš dnes)
+      const d = zivotRangeDates();
+      const today = localTodayStr();
+      zivotApplyPanelFilter({ zdroj: zRow.dataset.zdroj, to: d.to > today ? today : d.to });
+      return;
+    }
     const b = e.target.closest("button[data-preset]");
     if (!b) return;
     zivotChartRange = zivotPresetRange(b.dataset.preset);
