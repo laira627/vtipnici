@@ -536,9 +536,11 @@
   .zivot-active-filter { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--accent-dark); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; padding: 5px 6px 5px 10px; }
   .zivot-active-filter span { flex: 1; min-width: 0; }
   .zivot-active-filter button { background: transparent; border: none; cursor: pointer; color: inherit; font-size: 14px; padding: 2px 6px; }
-  .zivot-sum-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+  /* v60: Příjmy a Výdaje vedle sebe (širší), Rozdíl samostatně pod nimi přes celou šířku */
+  .zivot-sum-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+  .zivot-sum-tile.zivot-sum-rozdil { grid-column: 1 / -1; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px; }
   .zivot-sum-tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 9px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .zivot-sum-tile b { font-size: 13.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .zivot-sum-tiles .zivot-sum-tile b { font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .zivot-sum-info { margin-bottom: 6px; gap: 6px; }
   .zivot-sum-info .zivot-sum-prop { margin: 0; padding: 0; border: none; }
   .zivot-sum-info .zivot-sum-prop + .zivot-sum-prop { padding-top: 6px; border-top: 1px solid var(--line); }
@@ -963,7 +965,7 @@
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
   import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL, ZIVOT_ZDROJE, zdrojLabel } from "./zivot-shared.js?v=51";
 
-  const APP_VERSION = "57";
+  const APP_VERSION = "60";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -5565,7 +5567,7 @@
     return `<div class="zivot-sum-tiles">
         <div class="zivot-sum-tile"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-prijem"></span>Příjmy</span><b>${formatKc(s.prijmy)}</b></div>
         <div class="zivot-sum-tile"><span class="zivot-sum-label"><span class="zivot-swatch zivot-sw-vydaj"></span>Výdaje</span><b>${formatKc(s.vydaje)}</b>${s.sporeni ? `<span class="zivot-sum-sub">z toho spoření ${formatKc(s.sporeni)}</span>` : ""}</div>
-        <div class="zivot-sum-tile"><span class="zivot-sum-label">Rozdíl</span><b>${formatKc(rozdil, { sign: true })}</b></div>
+        <div class="zivot-sum-tile zivot-sum-rozdil"><span class="zivot-sum-label">Rozdíl</span><b>${formatKc(rozdil, { sign: true })}</b></div>
       </div>
       ${(propHtml || kreditHtml) ? `<div class="zivot-sum-tile zivot-sum-info">${propHtml}${kreditHtml}</div>` : ""}
       <div class="zivot-sum-count">${list.length} ${list.length === 1 ? "záznam" : (list.length >= 2 && list.length <= 4) ? "záznamy" : "záznamů"}</div>`;
@@ -5976,7 +5978,8 @@
     });
     // v51: přehled podle zdrojů za zvolené období (stejná pravidla započítání).
     // v57: "Skutečnost podle zdrojů" - jen záznamy do dneška (bez plánovaných).
-    const inRangeReal = inRange.filter(r => (r.datum || "") <= todayIsoTiles);
+    // v59: tabulka nezávisí na zvoleném období - všechny záznamy do dneška.
+    const inRangeReal = zivotRecords.filter(r => (r.datum || "") <= todayIsoTiles);
     const zdrojRowsData = ZIVOT_ZDROJE.map(z => ({ key: z.key, label: z.label, list: inRangeReal.filter(r => r.zdroj === z.key) }));
     const bezZdroje = inRangeReal.filter(r => !r.zdroj || !ZIVOT_ZDROJE.some(z => z.key === r.zdroj));
     if (bezZdroje.length) zdrojRowsData.push({ key: "-", label: "neuvedeno", list: bezZdroje });
@@ -6016,7 +6019,28 @@
     const hasProp = months.some(m => m.propVydano || m.propVraceno) || Math.abs(totalZbyva) > 0.004;
     const legend = (items) => `<div class="stat-chart-legend">${items.map(it => `<span class="stat-chart-legend-item"><span class="zivot-swatch ${it.round ? "zivot-swatch-round" : ""}" style="background:${it.color}"></span>${it.label}</span>`).join("")}</div>`;
 
-    const tableRows = months.slice().reverse().map(m => `<tr>
+    // v58: v tabulce po měsících jen měsíce, ve kterých je zadaný aspoň jeden záznam.
+    // v59: tabulka po měsících nezávisí na zvoleném období - všechny měsíce,
+    // ve kterých je zadaný aspoň jeden záznam (stejná pravidla jako graf).
+    const allMonthMap = new Map();
+    zivotRecords.forEach(r => {
+      const key = (r.datum || "").slice(0, 7);
+      if (!key) return;
+      let m = allMonthMap.get(key);
+      if (!m) { m = { key, prijmy: 0, vydaje: 0, propVydano: 0, propVraceno: 0, kreditVydano: 0, kreditPrijato: 0, sporeni: 0, zbyva: 0, zustatek: 0 }; allMonthMap.set(key, m); }
+      const c = Number(r.castka) || 0;
+      const k = zivotKind(r);
+      if (k !== "propVydano" && k !== "propVraceno") m[k] += c;
+      if (r.proplatit) { if (r.typ === "vydaj") m.propVydano += c; else m.propVraceno += c; }
+      if (zivotIsSporeni(r)) m.sporeni += c;
+    });
+    const tableMonths = [...allMonthMap.values()].sort((a, b) => a.key < b.key ? -1 : 1);
+    let tBal = 0, tProp = 0;
+    tableMonths.forEach(m => {
+      tBal += m.prijmy - m.vydaje; m.zustatek = Math.round(tBal * 100) / 100;
+      tProp += m.propVydano - m.propVraceno; m.zbyva = Math.round(tProp * 100) / 100;
+    });
+    const tableRows = tableMonths.slice().reverse().map(m => `<tr>
       <td>${zivotMonthLabel(m.key)}</td><td>${formatKc(m.prijmy)}</td><td>${formatKc(m.vydaje)}</td><td>${formatKc(m.sporeni)}</td><td>${formatKc(m.prijmy - m.vydaje, { sign: true })}</td><td>${formatKc(m.zustatek)}</td>
       <td>${formatKc(m.propVydano)}</td><td>${formatKc(m.propVraceno)}</td><td>${formatKc(m.zbyva)}</td></tr>`).join("");
 
@@ -6056,20 +6080,21 @@
       </div>
       <div class="stat-chart-card zivot-chart-card">
         <h3>Skutečnost podle zdrojů</h3>
-        <p class="zivot-chart-sub">Za zvolené období, jen do dneška (bez plánovaných záznamů). Všechny záznamy včetně kreditky a proplácení – skutečný pohyb peněz na každém zdroji. Klikem na řádek se záznamy zobrazí vlevo.</p>
+        <p class="zivot-chart-sub">Celá evidence do dneška, bez ohledu na zvolené období (bez plánovaných záznamů). Všechny záznamy včetně kreditky a proplácení – skutečný pohyb peněz na každém zdroji. Klikem na řádek se záznamy zobrazí vlevo.</p>
         ${zdrojTableRows ? `<div class="zivot-table-scroll"><table class="zivot-table zivot-zdroj-table">
           <thead><tr><th>Zdroj</th><th>Příjmy</th><th>Výdaje</th><th>Rozdíl</th><th>Záznamů</th></tr></thead>
           <tbody>${zdrojTableRows}</tbody>
           <tfoot><tr class="zivot-click-row" data-zdroj="" title="Zobrazit záznamy vlevo"><td>Celkem</td><td>${formatKc(zdrojSumPr)}</td><td>${formatKc(zdrojSumVy)}</td><td>${formatKc(zdrojSumPr - zdrojSumVy, { sign: true })}</td><td>${zdrojSumN}</td></tr></tfoot>
         </table></div>` : `<div class="empty-state">V tomto období nejsou žádné záznamy.</div>`}
       </div>
-      <details class="zivot-table-wrap">
-        <summary>Tabulka po měsících</summary>
-        <div class="zivot-table-scroll"><table class="zivot-table">
+      <div class="stat-chart-card zivot-chart-card">
+        <h3>Po měsících</h3>
+        <p class="zivot-chart-sub">Celá evidence bez ohledu na zvolené období, jen měsíce se zadanými záznamy (i plánovanými). Příjmy a výdaje jako v grafu (bez proplácení a kreditky).</p>
+        ${tableRows ? `<div class="zivot-table-scroll"><table class="zivot-table">
           <thead><tr><th>Měsíc</th><th>Příjmy</th><th>Výdaje</th><th>z toho spoření</th><th>Rozdíl</th><th>Zůstatek</th><th>Vydáno k proplacení</th><th>Proplaceno</th><th>Zbývá proplatit</th></tr></thead>
           <tbody>${tableRows}</tbody>
-        </table></div>
-      </details>
+        </table></div>` : `<div class="empty-state">V tomto období nejsou žádné záznamy.</div>`}
+      </div>
       <div class="zivot-tip" id="zivotTip"></div>
     </div>`;
     // v48: překreslit jen při skutečné změně a zachovat posun stránky
@@ -6105,7 +6130,8 @@
       // v57: tabulka je jen do dneška - seznam vlevo stejně (konec období nejvýš dnes)
       const d = zivotRangeDates();
       const today = localTodayStr();
-      zivotApplyPanelFilter({ zdroj: zRow.dataset.zdroj, to: d.to > today ? today : d.to });
+      // v59: tabulka je za celou evidenci do dneška - seznam vlevo stejně
+      zivotApplyPanelFilter({ zdroj: zRow.dataset.zdroj, from: "", to: today });
       return;
     }
     const b = e.target.closest("button[data-preset]");
