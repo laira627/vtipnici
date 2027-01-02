@@ -533,6 +533,10 @@
   .zivot-typ-filter { display: flex; gap: 4px; margin-top: 8px; }
   .zivot-zdroj-filter { margin-top: 8px; padding: 6px 8px; font-size: 13px; }
   .zivot-active-filter:empty { display: none; }
+  /* v61: Domácnost - jediný zdroj, bez kreditky */
+  .columns.ledger-domacnost .zivot-zdroj-filter,
+  .columns.ledger-domacnost .zivot-typ-filter button[data-typ="kreditka"],
+  .columns.ledger-domacnost .zivot-zdroj-card { display: none !important; }
   .zivot-active-filter { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--accent-dark); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; padding: 5px 6px 5px 10px; }
   .zivot-active-filter span { flex: 1; min-width: 0; }
   .zivot-active-filter button { background: transparent; border: none; cursor: pointer; color: inherit; font-size: 14px; padding: 2px 6px; }
@@ -663,6 +667,7 @@
       <button class="water-widget" id="waterHeaderWidget" type="button" title="Otevřít Vodu" aria-label="Otevřít Vodu"></button>
       <button class="fasting-widget" id="fastingHeaderWidget" type="button" title="Otevřít Půst" aria-label="Otevřít Půst"></button>
       <button class="water-widget zivot-widget" id="zivotMenuBtn" type="button" title="Příjmy a výdaje" aria-label="To je život – příjmy a výdaje"><span class="water-widget-icon">💰</span><span>To je život</span></button>
+      <button class="water-widget zivot-widget" id="domacnostMenuBtn" type="button" title="Domácnost – příjmy a výdaje" aria-label="Domácnost – příjmy a výdaje"><span class="water-widget-icon">🏡</span><span>Domácnost</span></button>
       <div class="menu-search-wrap">
         <div class="search-box">
           <input type="text" id="menuSearchInput" placeholder="Hledat ve všech poznámkách…">
@@ -963,9 +968,9 @@
   // ?v=43: číslo za otazníkem nutí prohlížeč stáhnout novou verzi modulu
   // místo staré kopie z mezipaměti (v42 se kvůli tomu kreditka hned neukázala).
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v zivot.html.
-  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL, ZIVOT_ZDROJE, zdrojLabel } from "./zivot-shared.js?v=51";
+  import { createZivotForm, knownTagsFromRecords, formatKc, ZIVOT_COL, ZIVOT_ZDROJE, zdrojLabel, zivotPrehled } from "./zivot-shared.js?v=61";
 
-  const APP_VERSION = "60";
+  const APP_VERSION = "61";
   document.querySelectorAll(".app-version-badge").forEach(el => {
     el.textContent = "v" + APP_VERSION;
   });
@@ -1057,6 +1062,7 @@
   const waterHeaderWidget = document.getElementById("waterHeaderWidget");
   const fastingHeaderWidget = document.getElementById("fastingHeaderWidget");
   const zivotMenuBtn = document.getElementById("zivotMenuBtn");
+  const domacnostMenuBtn = document.getElementById("domacnostMenuBtn");
   const zivotFromInput = document.getElementById("zivotFrom");
   const zivotToInput = document.getElementById("zivotTo");
   const zivotDatesClearBtn = document.getElementById("zivotDatesClear");
@@ -1150,7 +1156,9 @@
   let statsStaleCacheRepairDone = true;
   let view = { type: "all" };
   // To je život (v40) - viz blok "To je život" níže.
-  let zivotRecords = [];
+  let zivotRecords = [];     // záznamy aktuálního přehledu (v61: To je život / Domácnost)
+  let zivotAllRecords = [];  // všechny záznamy z kolekce zivotZaznamy
+  let zivotLedger = "zivot"; // v61: "zivot" | "domacnost"
   let zivotLoaded = false;
   let zivotError = null;
   let unsubZivot = null;
@@ -1736,6 +1744,8 @@
         selectView({ type: "calendar" });
       } else if (initialViewParam === "statistika") {
         selectView({ type: "statistika" });
+      } else if (initialViewParam === "domacnost") {
+        selectView({ type: "domacnost" });
       } else if (initialViewParam === "zivot") {
         // Odkaz "Otevřít celou aplikaci" ze zivot.html (v40).
         selectView({ type: "zivot" });
@@ -2214,7 +2224,7 @@
     if (v.type === "termin") columnsEl.classList.add("view-termin");
     else if (v.type === "calendar") columnsEl.classList.add("view-calendar");
     else if (v.type === "dashboard") columnsEl.classList.add("view-dashboard");
-    if (v.type === "dashboard" || v.type === "termin" || v.type === "trash" || v.type === "calendar" || v.type === "statistika" || v.type === "zivot") closeEditor();
+    if (v.type === "dashboard" || v.type === "termin" || v.type === "trash" || v.type === "calendar" || v.type === "statistika" || v.type === "zivot" || v.type === "domacnost") closeEditor();
     newNoteBtn.style.display = (v.type === "trash" || v.type === "statistika") ? "none" : "";
     exportPdfBtn.style.display = (v.type === "trash" || v.type === "statistika") ? "none" : "";
     newsletterBtn.style.display = (v.type === "trash" || v.type === "statistika") ? "none" : "";
@@ -2861,7 +2871,7 @@
 
   function renderNotes() {
     updateZivotChrome();
-    if (view.type === "zivot") { renderZivotView(); return; }
+    if (isZivotView()) { renderZivotView(); return; }
     if (view.type === "dashboard") { renderDashboardView(); return; }
     if (view.type === "termin") { renderTerminView(); return; }
     if (view.type === "trash") { renderTrashView(); return; }
@@ -3605,6 +3615,8 @@
     { icon: "⏳", name: "Půst", url: "https://laira627.github.io/vtipnici/fasting.html" },
     // v41 (19. 12. 2026): stránka pro zápis příjmů a výdajů z mobilu, stejná ikona jako "To je život" v menu.
     { icon: "💰", name: "Život", url: "https://laira627.github.io/vtipnici/zivot.html" },
+    // v61: stránka pro zápis do přehledu Domácnost
+    { icon: "🏡", name: "Domácnost", url: "https://laira627.github.io/vtipnici/domacnost.html" },
     { icon: "🥾", name: "Stezka", url: "https://laira627.github.io/Stezka" },
     { icon: "🎁", name: "Tosipeju", url: "https://tosipeju.web.app" },
   ];
@@ -4112,8 +4124,8 @@
   }
 
   searchInput.addEventListener("input", () => {
-    if (view.type === "zivot") {
-      // V "To je život" hledá pole jen v záznamech příjmů/výdajů (štítky a popis).
+    if (isZivotView()) {
+      // V "To je život" (i Domácnosti) hledá pole jen v záznamech příjmů/výdajů (štítky a popis).
       updateSearchClearBtn();
       renderNotes();
       return;
@@ -4409,7 +4421,7 @@
   });
 
   newNoteBtn.addEventListener("click", async () => {
-    if (view.type === "zivot") { openZivotDialog(null); return; }
+    if (isZivotView()) { openZivotDialog(null); return; }
     let targetFolder;
     if (view.type === "folder") targetFolder = view.nazev;
     else if (view.type === "termin" || view.type === "calendar") targetFolder = folders.length ? folders[folders.length - 1].nazev : null;
@@ -5423,37 +5435,59 @@
   function subscribeZivot(uid) {
     const q = query(collection(db, ZIVOT_COL), where("uid", "==", uid));
     unsubZivot = onSnapshot(q, (snapshot) => {
-      zivotRecords = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      zivotAllRecords = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      zivotRecords = zivotAllRecords.filter(r => zivotPrehled(r) === zivotLedger);
       zivotLoaded = true;
       zivotError = null;
-      if (view.type === "zivot") renderNotes();
+      if (isZivotView()) renderNotes();
     }, (err) => {
       console.error("Chyba při načítání příjmů a výdajů:", err);
       zivotError = err;
       zivotLoaded = true;
-      if (view.type === "zivot") renderNotes();
+      if (isZivotView()) renderNotes();
     });
   }
 
   function resetZivotState() {
     if (unsubZivot) { unsubZivot(); unsubZivot = null; }
     zivotRecords = [];
+    zivotAllRecords = [];
     zivotLoaded = false;
     zivotError = null;
   }
 
   // Přepne vzhled sloupců (filtry, tlačítka, panel s grafy) podle pohledu.
   // Volá se z renderNotes(), takže funguje i při přepnutí pohledu z hledání.
+  // v61: oba přehledy (To je život, Domácnost) sdílí stejné zobrazení.
+  function isZivotView() {
+    return view.type === "zivot" || view.type === "domacnost";
+  }
+
+  // Přepne přehled, se kterým pracuje seznam, grafy i dialog; filtry se vynulují.
+  function zivotSetLedger(ledger) {
+    if (zivotLedger === ledger) return;
+    zivotLedger = ledger;
+    zivotRecords = zivotAllRecords.filter(r => zivotPrehled(r) === zivotLedger);
+    Object.assign(zivotFilter, { from: "", to: "", typ: "vse", zdroj: "", stitky: null, jenZapocitane: false });
+    zivotChartRange = null;
+    zivotPanelLastHtml = "";
+    zivotListLastHtml = "";
+  }
+
   function updateZivotChrome() {
-    const on = view.type === "zivot";
+    const on = isZivotView();
+    if (on) zivotSetLedger(view.type);
     columnsEl.classList.toggle("view-zivot", on);
-    zivotMenuBtn.classList.toggle("active", on);
+    columnsEl.classList.toggle("ledger-domacnost", on && zivotLedger === "domacnost");
+    zivotMenuBtn.classList.toggle("active", view.type === "zivot");
+    domacnostMenuBtn.classList.toggle("active", view.type === "domacnost");
     searchInput.placeholder = on ? "Hledat ve štítcích a popisu…" : NOTES_SEARCH_PLACEHOLDER;
     newNoteBtn.title = on ? "Nový příjem / výdaj" : "Nová poznámka";
     newNoteBtn.setAttribute("aria-label", newNoteBtn.title);
   }
 
   zivotMenuBtn.addEventListener("click", () => selectView({ type: "zivot" }));
+  domacnostMenuBtn.addEventListener("click", () => selectView({ type: "domacnost" }));
 
   function zivotSortDesc(a, b) {
     if (a.datum !== b.datum) return a.datum < b.datum ? 1 : -1;
@@ -5544,7 +5578,7 @@
       + (r.priloha ? `<span class="zivot-badge-att" title="Příloha: ${escapeHtml(r.priloha.nazev || "")}">📎</span>` : "");
     const popis = (r.popis || "").split("\n")[0];
     // v51: zdroj jako první štítek pod popisem (nahoře by se řádek nevešel)
-    const zdrojHtml = r.zdroj ? `<span class="zivot-row-zdroj">${escapeHtml(zdrojLabel(r.zdroj))}</span>` : "";
+    const zdrojHtml = (r.zdroj && zivotLedger !== "domacnost") ? `<span class="zivot-row-zdroj">${escapeHtml(zdrojLabel(r.zdroj))}</span>` : "";
     return `<div class="zivot-row zivot-row-${r.typ === "prijem" ? "prijem" : "vydaj"} ${r.proplatit ? "zivot-row-prop" : ""}" data-id="${r.id}">
       <div class="zivot-row-top">
         <span class="zivot-row-date">${formatDate(r.datum)}</span>
@@ -5574,7 +5608,7 @@
   }
 
   function renderZivotView() {
-    notesColTitle.textContent = "💰 To je život";
+    notesColTitle.textContent = zivotLedger === "domacnost" ? "🏡 Domácnost" : "💰 To je život";
     zivotFromInput.value = zivotFilter.from;
     zivotToInput.value = zivotFilter.to;
     zivotDatesClearBtn.classList.toggle("visible", !!(zivotFilter.from || zivotFilter.to));
@@ -5676,6 +5710,7 @@
     db,
     getUid: () => currentUid,
     getKnownTags: () => knownTagsFromRecords(zivotRecords),
+    getPrehled: () => zivotLedger,
     showCancel: true,
     onSaved: ({ isNew, offline }) => {
       closeZivotDialog();
@@ -6046,7 +6081,7 @@
 
     const panelHtml = `<div class="zivot-panel-inner">
       <div class="zivot-panel-head">
-        <h2>💰 Přehled</h2>
+        <h2>${zivotLedger === "domacnost" ? "🏡 Přehled domácnosti" : "💰 Přehled"}</h2>
         <div class="zivot-range">
           <label>Od <select id="zivotRangeFrom">${opt(from)}</select></label>
           <label>Do <select id="zivotRangeTo">${opt(to)}</select></label>
@@ -6078,7 +6113,7 @@
         <p class="zivot-chart-sub">Za zvolené období, bez proplácení a kreditky. Záznam s více štítky se počítá u každého z nich. Klikem na štítek se jeho výdaje zobrazí vlevo.</p>
         ${tagRows.length ? zivotTagChartSvg(tagRows) + (tagRows.some(r => r.sporeni > 0) ? legend([{ label: "Výdaje", color: "var(--zivot-vydaj)" }, { label: "z toho spoření", color: "var(--zivot-sporeni)" }]) : "") : `<div class="empty-state">V tomto období nejsou žádné výdaje.</div>`}
       </div>
-      <div class="stat-chart-card zivot-chart-card">
+      <div class="stat-chart-card zivot-chart-card zivot-zdroj-card">
         <h3>Skutečnost podle zdrojů</h3>
         <p class="zivot-chart-sub">Celá evidence do dneška, bez ohledu na zvolené období (bez plánovaných záznamů). Všechny záznamy včetně kreditky a proplácení – skutečný pohyb peněz na každém zdroji. Klikem na řádek se záznamy zobrazí vlevo.</p>
         ${zdrojTableRows ? `<div class="zivot-table-scroll"><table class="zivot-table zivot-zdroj-table">
@@ -6168,7 +6203,7 @@
       // Jen změna šířky (ne výšky - na mobilu se mění při skrolování lišta prohlížeče).
       if (window.innerWidth === zivotLastWidth) return;
       zivotLastWidth = window.innerWidth;
-      if (view.type === "zivot") renderZivotPanel();
+      if (isZivotView()) renderZivotPanel();
     }, 200);
   });
 

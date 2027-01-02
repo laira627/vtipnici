@@ -47,8 +47,18 @@ export const ZIVOT_ZDROJE = [
   { key: "sporeni", label: "spoření" }
 ];
 export function zdrojLabel(key) {
+  if (key === "domacnost") return "Domácnost";
   const z = ZIVOT_ZDROJE.find(x => x.key === key);
   return z ? z.label : "neuvedeno";
+}
+
+// Přehledy (v61, 2. 1. 2027): vedle "To je život" je přehled "Domácnost".
+// Záznamy obou jsou ve stejné kolekci zivotZaznamy, rozlišuje je pole
+// `prehled` ("domacnost"; chybějící nebo "zivot" = To je život), takže
+// nebylo potřeba měnit pravidla Firestore. Domácnost má jediný zdroj
+// "domacnost" (pole Zdroj se ve formuláři nezobrazuje) a nemá příznak kreditka.
+export function zivotPrehled(r) {
+  return r && r.prehled === "domacnost" ? "domacnost" : "zivot";
 }
 // Naposledy použitý zdroj (na každém zařízení zvlášť) se předvolí u nového záznamu.
 const ZDROJ_STORAGE_KEY = "vtipnici-zivot-zdroj";
@@ -304,6 +314,8 @@ let formCounter = 0;
 export function createZivotForm(container, opts) {
   injectCss();
   const { db, getUid, getKnownTags, showCancel = false, onSaved, onDeleted, onCancel } = opts;
+  // v61: do kterého přehledu nový záznam patří ("zivot" | "domacnost")
+  const getPrehled = opts.getPrehled || (() => "zivot");
   const n = ++formCounter;
   container.innerHTML = `
   <div class="zf">
@@ -316,7 +328,7 @@ export function createZivotForm(container, opts) {
       <div class="zf-field"><label for="zfDatum${n}">Datum</label><input type="date" id="zfDatum${n}" class="zf-datum"></div>
       <div class="zf-field"><label for="zfCastka${n}">Částka (Kč)</label><input type="text" id="zfCastka${n}" class="zf-castka" inputmode="decimal" autocomplete="off" placeholder="0"></div>
     </div>
-    <div class="zf-field">
+    <div class="zf-field zf-zdroj-wrap">
       <label for="zfZdroj${n}">Zdroj</label>
       <select id="zfZdroj${n}" class="zf-zdroj">
         <option value="">— vyber zdroj —</option>
@@ -334,8 +346,8 @@ export function createZivotForm(container, opts) {
       </div>
     </div>
     <div class="zf-field"><label for="zfPopis${n}">Popis</label><textarea id="zfPopis${n}" class="zf-popis" rows="3" placeholder="Za co / od koho…"></textarea></div>
-    <label class="zf-check"><input type="checkbox" class="zf-proplatit"><span>Proplatit<span class="zf-check-hint">Peníze, které se vrací (zaplaceno za někoho, nebo jeho vrácení). Nepočítají se mezi běžné příjmy a výdaje.</span></span></label>
-    <label class="zf-check"><input type="checkbox" class="zf-kreditka"><span>💳 Kreditka<span class="zf-check-hint">Jen evidence – nepočítá se do příjmů ani výdajů. Po splacení kreditky zapiš běžný výdaj a příjem s kreditkou. „Proplatit“ má přednost.</span></span></label>
+    <label class="zf-check"><input type="checkbox" class="zf-proplatit"><span>Proplatit<span class="zf-check-hint">Peníze, které se vrací (zaplaceno za někoho, nebo jeho vrácení). V souhrnech se počítají, v grafech ne.</span></span></label>
+    <label class="zf-check zf-kreditka-wrap"><input type="checkbox" class="zf-kreditka"><span>💳 Kreditka<span class="zf-check-hint">Jen evidence – nepočítá se do příjmů ani výdajů. Po splacení kreditky zapiš běžný výdaj a příjem s kreditkou. „Proplatit“ má přednost.</span></span></label>
     <label class="zf-check zf-sporeni-wrap"><input type="checkbox" class="zf-sporeni"><span>🐷 Spoření<span class="zf-check-hint">Penzijní spoření, zlato, akcie… Počítá se do výdajů, v grafu se ukáže jinou barvou.</span></span></label>
     <div class="zf-field">
       <span class="zf-label">Příloha</span>
@@ -360,6 +372,16 @@ export function createZivotForm(container, opts) {
   const typeInputs = [...container.querySelectorAll(".zf-type input")];
   const datumEl = q(".zf-datum");
   const zdrojEl = q(".zf-zdroj");
+  const zdrojWrap = q(".zf-zdroj-wrap");
+  const kreditkaWrap = q(".zf-kreditka-wrap");
+  let prehled = "zivot";
+  // Domácnost: bez pole Zdroj a bez příznaku Kreditka.
+  function applyPrehled(p) {
+    prehled = p;
+    const dom = p === "domacnost";
+    zdrojWrap.style.display = dom ? "none" : "";
+    kreditkaWrap.style.display = dom ? "none" : "";
+  }
   const castkaEl = q(".zf-castka");
   const chipsEl = q(".zf-chips");
   const tagInput = q(".zf-tag-input");
@@ -546,6 +568,7 @@ export function createZivotForm(container, opts) {
     removeExisting = false;
     busy = false;
     saveBtn.disabled = false;
+    applyPrehled(record ? zivotPrehled(record) : getPrehled());
     titleEl.textContent = record ? "Upravit záznam" : "Nový záznam";
     setType(record ? record.typ : "vydaj");
     datumEl.value = record ? record.datum : localTodayStr();
@@ -574,7 +597,8 @@ export function createZivotForm(container, opts) {
     const castka = parseCastka(castkaEl.value);
     if (!datum) { setStatus("Vyplň datum.", true); datumEl.focus(); return; }
     if (castka == null) { setStatus("Částka musí být kladné číslo, např. 350 nebo 1 234,50.", true); castkaEl.focus(); return; }
-    const zdroj = zdrojEl.value;
+    const dom = prehled === "domacnost";
+    const zdroj = dom ? "domacnost" : zdrojEl.value;
     if (!zdroj) { setStatus("Vyber zdroj (ČSOB, Airbank…).", true); zdrojEl.focus(); return; }
     busy = true;
     saveBtn.disabled = true;
@@ -596,8 +620,8 @@ export function createZivotForm(container, opts) {
         priloha = { id: pid, nazev: pendingFile.nazev, mime: pendingFile.mime, velikost: pendingFile.velikost, casti: parts.length };
       }
       const data = {
-        uid, datum, typ: getType(), castka, zdroj, stitky: tags.slice(),
-        popis: popisEl.value.trim(), proplatit: proplatitEl.checked, kreditka: kreditkaEl.checked,
+        uid, prehled, datum, typ: getType(), castka, zdroj, stitky: tags.slice(),
+        popis: popisEl.value.trim(), proplatit: proplatitEl.checked, kreditka: !dom && kreditkaEl.checked,
         sporeni: getType() === "vydaj" && sporeniEl.checked, priloha,
         upraveno: serverTimestamp()
       };
@@ -606,7 +630,7 @@ export function createZivotForm(container, opts) {
       if (oldPriloha && (!priloha || priloha.id !== oldPriloha.id)) {
         chunkIds(id, oldPriloha).forEach(cid => batch.delete(doc(db, ZIVOT_PRILOHY_COL, cid)));
       }
-      rememberZdroj(zdroj);
+      if (!dom) rememberZdroj(zdroj);
       const r = await commitWithTimeout(batch);
       busy = false;
       saveBtn.disabled = false;
@@ -649,6 +673,7 @@ export function createZivotForm(container, opts) {
     // s dnešním datem a bez přílohy (příloha se nekopíruje).
     openCopy(record) {
       fill(null);
+      applyPrehled(zivotPrehled(record));
       titleEl.textContent = "Kopie záznamu";
       setType(record.typ === "prijem" ? "prijem" : "vydaj");
       castkaEl.value = record.castka != null ? String(record.castka).replace(".", ",") : "";

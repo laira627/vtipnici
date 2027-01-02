@@ -166,7 +166,7 @@
   // ?v=43: číslo za otazníkem nutí prohlížeč stáhnout novou verzi modulu
   // místo staré kopie z mezipaměti (v42 se kvůli tomu kreditka hned neukázala).
   // PŘI KAŽDÉ ZMĚNĚ zivot-shared.js zvyš číslo tady i v index.html.
-  import { createZivotForm, knownTagsFromRecords, formatKc, escapeHtml, zdrojLabel, ZIVOT_COL } from "./zivot-shared.js?v=51";
+  import { createZivotForm, knownTagsFromRecords, formatKc, escapeHtml, zdrojLabel, zivotPrehled, ZIVOT_COL } from "./zivot-shared.js?v=61";
 
   const app = initializeApp(firebaseConfig);
   const auth = getAuth(app);
@@ -184,6 +184,8 @@
   const themeColorMeta = document.getElementById("themeColorMeta");
   const toast = document.getElementById("toast");
 
+  // v61: tahle stránka zapisuje do přehledu "To je život" (domacnost.html je kopie s "domacnost")
+  const PREHLED = "zivot";
   let currentUid = null;
   let records = [];
   let unsub = null;
@@ -253,6 +255,7 @@
 
   const form = createZivotForm(document.getElementById("formHost"), {
     db,
+    getPrehled: () => PREHLED,
     getUid: () => currentUid,
     getKnownTags: () => knownTagsFromRecords(records),
     showCancel: true,
@@ -279,7 +282,8 @@
       recentCard.style.display = "block";
       form.openNew();
       unsub = onSnapshot(query(collection(db, ZIVOT_COL), where("uid", "==", user.uid)), (snap) => {
-        records = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        // v61: jen záznamy přehledu "To je život" (Domácnost má vlastní stránku)
+        records = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => zivotPrehled(r) === PREHLED);
         renderRecent();
       }, (err) => {
         console.error("Chyba při načítání záznamů:", err);
